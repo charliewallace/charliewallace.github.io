@@ -66,7 +66,8 @@ body {
 }
 
 #mobius-container,
-#steampunk-container {
+#steampunk-container,
+#gimbal-container {
   position: absolute;
   top: 0;
   left: 0;
@@ -82,7 +83,8 @@ body {
 }
 
 #mobius-container canvas,
-#steampunk-container canvas {
+#steampunk-container canvas,
+#gimbal-container canvas {
   pointer-events: auto;
   /* Re-enable for canvas */
 }

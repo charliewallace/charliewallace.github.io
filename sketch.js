@@ -186,6 +186,7 @@ var daySpiralRenderer;
 var mobiusRenderer;
 var spiroClockRenderer;
 var steampunk3DRenderer;
+var gimbalRenderer;
 var LastSavedPOV = "-2.3,-208.7,105,3.8,-26.1,-38.9";
 var WasPovProvidedAtStartup = false;
 var WasSaveViewClicked = false;
@@ -418,8 +419,19 @@ function oneTimeInit() {
     });
     spiroClockRenderer.init();
 
-  // Select the default renderer and activate it.
-  activeRenderer = daySpiralRenderer; // Start with default
+    gimbalRenderer = new GimbalClockRenderer('gimbal-container');
+    gimbalRenderer.init();
+
+  // Select the default renderer and activate it (Gimbal Clock is default during initial development).
+  daySpiralRenderer.deactivate();
+  const initialDaySpiralControls = select('#controls-dayspiral');
+  if (initialDaySpiralControls) initialDaySpiralControls.addClass('hidden');
+  const initialDaySpiralOpt = select('#opt-dayspiral');
+  if (initialDaySpiralOpt) initialDaySpiralOpt.removeClass('active');
+  const initialSetupBtn = select('#btn-setup');
+  if (initialSetupBtn) initialSetupBtn.addClass('hidden');
+
+  activeRenderer = gimbalRenderer;
   activeRenderer.activate();
   activeRenderer.resize(window.innerWidth, window.innerHeight); // FORCE RESIZE ON STARTUP
 
@@ -1098,7 +1110,7 @@ function parseUrlHash() {
 
   // Clock mode - store for later application (after renderers are initialized)
   var clockMode = params.get('clock');
-  if (clockMode === 'mobius' || clockMode === 'dayspiral' || clockMode === 'steampunk') {
+  if (clockMode === 'mobius' || clockMode === 'dayspiral' || clockMode === 'steampunk' || clockMode === 'gimbal') {
     window._initialClockMode = clockMode;
   }
 
@@ -1529,9 +1541,11 @@ function applyInitialState() {
 
   // Final SEO update for initial state
   if (typeof activeRenderer !== 'undefined' && activeRenderer) {
-    let mode = 'dayspiral';
-    if (activeRenderer === mobiusRenderer) mode = 'mobius';
+    let mode = 'gimbal';
+    if (activeRenderer === daySpiralRenderer) mode = 'dayspiral';
+    else if (activeRenderer === mobiusRenderer) mode = 'mobius';
     else if (activeRenderer === spiroClockRenderer || (typeof steampunk3DRenderer !== 'undefined' && activeRenderer === steampunk3DRenderer)) mode = 'steampunk';
+    else if (typeof gimbalRenderer !== 'undefined' && activeRenderer === gimbalRenderer) mode = 'gimbal';
     updateDynamicMetadata(mode);
   }
 
@@ -1628,8 +1642,10 @@ function updateUrlHash() {
       params.set('clock', 'mobius');
     } else if (activeRenderer === spiroClockRenderer || activeRenderer === steampunk3DRenderer) {
       params.set('clock', 'steampunk');
+    } else if (activeRenderer === daySpiralRenderer) {
+      params.set('clock', 'dayspiral');
     } else {
-      // Don't set clock if it's the default (dayspiral)
+      // Don't set clock if it's the default (gimbal)
       params.delete('clock');
     }
   }
@@ -1904,6 +1920,9 @@ function updateDynamicMetadata(mode) {
     title = "Steampunk Clock - Nested Spirographic Gears";
     description = "A stylized mechanical clock with nested gears and a 3D navigator. Explore the mechanism in 3D.";
     image = "https://coolweird.net/SteampunkClockLarge3D.png";
+  } else if (mode === 'gimbal') {
+    title = "Gimbal Clock - 3D Nested Ring Timepiece";
+    description = "A 3D gimbal timepiece with a stationary 24-hour horizontal ring, rotating vertical minute ring, and perpendicular seconds disk.";
   }
 
   // Set document title
@@ -1958,6 +1977,12 @@ function updateUIElements() {
       "Each ring rolls inside the one above it, with the hour, minute, and second values shown " +
       "on successively smaller gears.";
     if (descEl) descEl.textContent = steampunkDescText;
+  } else if (typeof activeRenderer !== 'undefined' && typeof gimbalRenderer !== 'undefined' && activeRenderer === gimbalRenderer) {
+    if (titleEl) titleEl.textContent = 'Gimbal Clock';
+    var gimbalDescText = 'A 3D gimbal timepiece: the outer horizontal ring shows 24 hours (black AM, red PM), ' +
+      'the vertical inner ring rotates once per day to indicate the hour, ' +
+      'and the perpendicular inner disk turns once per hour to point to the minutes while displaying ticking seconds on both faces.';
+    if (descEl) descEl.textContent = gimbalDescText;
   } else {
     if (titleEl) titleEl.textContent = 'Day Spiral Clock';
     var descText = 'To show your night and day together in one view, you need a 24-hour clock; ' +
@@ -4367,6 +4392,7 @@ function draw() {
 function setClockMode(mode) {
   if ((mode === 'dayspiral' && activeRenderer === daySpiralRenderer) ||
     (mode === 'mobius' && activeRenderer === mobiusRenderer) ||
+    (mode === 'gimbal' && activeRenderer === gimbalRenderer) ||
     (mode === 'steampunk' && (activeRenderer === spiroClockRenderer || activeRenderer === steampunk3DRenderer))) {
     return; // Already in this mode
   }
@@ -4449,6 +4475,12 @@ function setClockMode(mode) {
           else styleSection.hide();
         }
       });
+    }
+  } else if (mode === 'gimbal') {
+    activeRenderer = gimbalRenderer;
+    var setupBtn = select('#btn-setup');
+    if (setupBtn) {
+      setupBtn.addClass('hidden');
     }
   } else {
     activeRenderer = daySpiralRenderer;
@@ -4539,6 +4571,20 @@ function updateAboutModalContent() {
       descText += "Use mouse drag to rotate, mouse wheel to zoom, and shift-drag to change location.";
     } else {
       descText += "Drag to rotate, pinch to zoom, and two-finger drag to move.";
+    }
+  } else if (typeof gimbalRenderer !== 'undefined' && activeRenderer === gimbalRenderer) {
+    title = "About Gimbal Clock";
+    descText = "The Gimbal Clock displays time using three nested perpendicular elements. " +
+      "The stationary outer horizontal ring shows 24 hours using 12-hour numerals repeated twice (black for AM, red for PM). " +
+      "The vertical inner ring rotates around its vertical axis once per day, with a red indicator pointing to the current hour. " +
+      "The inner disk stays perpendicular to the vertical ring and rotates once per hour to point its red marker to the minutes, " +
+      "while displaying ticking seconds clockwise on both faces.<br><br>";
+
+    descText += "<strong>Controls:</strong> ";
+    if (IsDesktop) {
+      descText += "Use mouse drag to orbit, mouse wheel to zoom, and right-drag to pan.";
+    } else {
+      descText += "Drag to orbit, pinch to zoom, and two-finger drag to pan.";
     }
   }
 
