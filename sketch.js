@@ -46,7 +46,7 @@ Future Enhancement Ideas ------------
 
 //======== GLOBALS ===================================
 // Name convention: global vars are capitalized
-const APP_VERSION = "v0.8.2 ©2026 Charlie Wallace";
+const APP_VERSION = "v0.9.0 ©2026 Charlie Wallace";
 
 // --- Global Setup for External Renderers ---
 console.log("📦 CoolweirdClocks loaded");
@@ -422,16 +422,8 @@ function oneTimeInit() {
     gimbalRenderer = new GimbalClockRenderer('gimbal-container');
     gimbalRenderer.init();
 
-  // Select the default renderer and activate it (Gimbal Clock is default during initial development).
-  daySpiralRenderer.deactivate();
-  const initialDaySpiralControls = select('#controls-dayspiral');
-  if (initialDaySpiralControls) initialDaySpiralControls.addClass('hidden');
-  const initialDaySpiralOpt = select('#opt-dayspiral');
-  if (initialDaySpiralOpt) initialDaySpiralOpt.removeClass('active');
-  const initialSetupBtn = select('#btn-setup');
-  if (initialSetupBtn) initialSetupBtn.addClass('hidden');
-
-  activeRenderer = gimbalRenderer;
+  // Select the default renderer and activate it.
+  activeRenderer = daySpiralRenderer; // Start with default
   activeRenderer.activate();
   activeRenderer.resize(window.innerWidth, window.innerHeight); // FORCE RESIZE ON STARTUP
 
@@ -600,7 +592,9 @@ function oneTimeInit() {
   // Unified Settings button - opens the appropriate modal for the active clock
   var setupBtn = select('#btn-setup');
   if (setupBtn) setupBtn.mousePressed(() => {
-    if (activeRenderer === mobiusRenderer) {
+    if (activeRenderer === gimbalRenderer) {
+      return;
+    } else if (activeRenderer === mobiusRenderer) {
       openModal('modal-setup-mobius');
     } else {
       openModal('modal-setup-dayspiral');
@@ -674,6 +668,7 @@ function oneTimeInit() {
   select('#opt-dayspiral').mousePressed(() => setClockMode('dayspiral'));
   select('#opt-mobius').mousePressed(() => setClockMode('mobius'));
   select('#opt-steampunk').mousePressed(() => setClockMode('steampunk'));
+  select('#opt-gimbal').mousePressed(() => setClockMode('gimbal'));
 
   // Steampunk Style Selector
   select('#opt-steampunk-2d').mousePressed(() => setSteampunkStyle('2d'));
@@ -1541,9 +1536,8 @@ function applyInitialState() {
 
   // Final SEO update for initial state
   if (typeof activeRenderer !== 'undefined' && activeRenderer) {
-    let mode = 'gimbal';
-    if (activeRenderer === daySpiralRenderer) mode = 'dayspiral';
-    else if (activeRenderer === mobiusRenderer) mode = 'mobius';
+    let mode = 'dayspiral';
+    if (activeRenderer === mobiusRenderer) mode = 'mobius';
     else if (activeRenderer === spiroClockRenderer || (typeof steampunk3DRenderer !== 'undefined' && activeRenderer === steampunk3DRenderer)) mode = 'steampunk';
     else if (typeof gimbalRenderer !== 'undefined' && activeRenderer === gimbalRenderer) mode = 'gimbal';
     updateDynamicMetadata(mode);
@@ -1642,10 +1636,10 @@ function updateUrlHash() {
       params.set('clock', 'mobius');
     } else if (activeRenderer === spiroClockRenderer || activeRenderer === steampunk3DRenderer) {
       params.set('clock', 'steampunk');
-    } else if (activeRenderer === daySpiralRenderer) {
-      params.set('clock', 'dayspiral');
+    } else if (typeof gimbalRenderer !== 'undefined' && activeRenderer === gimbalRenderer) {
+      params.set('clock', 'gimbal');
     } else {
-      // Don't set clock if it's the default (gimbal)
+      // Don't set clock if it's the default (dayspiral)
       params.delete('clock');
     }
   }
@@ -2015,8 +2009,8 @@ function updateUIElements() {
         localeEl.textContent = "Loading Location...";
       }
     } else {
-      // Prioritize showing the "Other" city name in the title if it exists
-      if (locManager && locManager.hasOtherLocation()) {
+      // Prioritize showing the "Other" city name in the title if it exists (single-location clocks show local)
+      if (locManager && locManager.hasOtherLocation() && activeRenderer !== gimbalRenderer) {
         let mobileTitle = locManager.otherLocation.cityName || LocaleTitle;
         // DaySpiral Dual Mode: Show time next to location name (matching desktop behavior)
         // EXCEPT in 'Other Only' mode, where the time is already shown in the larger font above
@@ -2037,8 +2031,8 @@ function updateUIElements() {
     if (IsLoadingLocation) {
       locDescEl.textContent = "Finding city...";
     } else {
-      // Prioritize showing the "Other" city name
-      if (locManager && locManager.hasOtherLocation()) {
+      // Prioritize showing the "Other" city name (single-location clocks show local)
+      if (locManager && locManager.hasOtherLocation() && activeRenderer !== gimbalRenderer) {
         let desc = locManager.otherLocation.cityName || LocaleTitle;
         // DaySpiral Dual Mode: User wants time next to location name
         if (activeRenderer === daySpiralRenderer) {
@@ -2282,15 +2276,19 @@ function updateUIElements() {
   var optSpiral = select('#opt-dayspiral');
   var optMobius = select('#opt-mobius');
   var optSteampunk = select('#opt-steampunk');
+  var optGimbal = select('#opt-gimbal');
   if (optSpiral) optSpiral.removeClass('active');
   if (optMobius) optMobius.removeClass('active');
   if (optSteampunk) optSteampunk.removeClass('active');
+  if (optGimbal) optGimbal.removeClass('active');
   if (activeRenderer === daySpiralRenderer) {
     if (optSpiral) optSpiral.addClass('active');
   } else if (activeRenderer === mobiusRenderer) {
     if (optMobius) optMobius.addClass('active');
   } else if (activeRenderer === spiroClockRenderer || activeRenderer === steampunk3DRenderer) {
     if (optSteampunk) optSteampunk.addClass('active');
+  } else if (activeRenderer === gimbalRenderer) {
+    if (optGimbal) optGimbal.addClass('active');
   }
 
   // Update DaySpiral Style Selector Highlighting
@@ -2907,7 +2905,8 @@ function calcSunRiseSet() {
 // Update time-related vars.
 function updateTimeThisDay() {
   let targetTz = TzOffset;
-  if (typeof DaySpiralShowMode !== 'undefined' && DaySpiralShowMode === 'other' && locManager && locManager.hasOtherLocation()) {
+  if (typeof DaySpiralShowMode !== 'undefined' && DaySpiralShowMode === 'other' &&
+      locManager && locManager.hasOtherLocation() && activeRenderer !== gimbalRenderer) {
     targetTz = locManager.otherLocation.tzOffset;
   }
 
@@ -4408,6 +4407,8 @@ function setClockMode(mode) {
   select('#opt-dayspiral').removeClass('active');
   select('#opt-mobius').removeClass('active');
   select('#opt-steampunk').removeClass('active');
+  const optGimbalEl = select('#opt-gimbal');
+  if (optGimbalEl) optGimbalEl.removeClass('active');
 
   if (mode === 'mobius') {
     activeRenderer = mobiusRenderer;
@@ -4478,6 +4479,8 @@ function setClockMode(mode) {
     }
   } else if (mode === 'gimbal') {
     activeRenderer = gimbalRenderer;
+    const gimbalOpt = select('#opt-gimbal');
+    if (gimbalOpt) gimbalOpt.addClass('active');
     var setupBtn = select('#btn-setup');
     if (setupBtn) {
       setupBtn.addClass('hidden');
@@ -4500,6 +4503,16 @@ function setClockMode(mode) {
 
   activeRenderer.activate();
   activeRenderer.resize(window.innerWidth, window.innerHeight);
+
+  // Hide 'Other Location' button when Gimbal Clock is active (single-location only)
+  const selectLocBtnEl = select('#btn-select-loc');
+  if (selectLocBtnEl) {
+    if (activeRenderer === gimbalRenderer) {
+      selectLocBtnEl.addClass('hidden');
+    } else {
+      selectLocBtnEl.removeClass('hidden');
+    }
+  }
 
   // Set page background to match the active renderer
   document.body.style.backgroundColor = (activeRenderer === spiroClockRenderer || activeRenderer === steampunk3DRenderer) ? 'rgb(64,64,64)' : '';
@@ -4525,7 +4538,7 @@ function updateAboutModalContent() {
 
   let title = "About CoolweirdClocks";
   let descText = 'CoolweirdClocks is a collection of unique world-time visualizations by Charlie Wallace. ' +
-    'The app currently features the Day Spiral and Mobius clocks, with more to come.';
+    'The app features the Day Spiral, Mobius, Steampunk, and Gimbal clocks.';
 
   var locationWarning = (!IsPreciseLocation && IsDisplayingUserLocation) ?
     'Approx location is used to estimate sunrise/set times; approve GPS (in the Location Details dialog) ' +
