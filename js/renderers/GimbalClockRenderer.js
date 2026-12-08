@@ -23,10 +23,22 @@ class GimbalClockRenderer {
     this.active = false;
     this.initialized = false;
 
-    // Geometry dimensions (3D world units)
+    // Geometry dimensions (3D world units) — Classic mode
     this.R_HOUR_OUT = 215;
     this.R_HOUR_IN = 178;
     this.H_HOUR = 16;
+
+    // Mech mode nested horizontal ring & drive dimensions
+    this.R_CARRIER_IN = 170;
+    this.R_CARRIER_OUT = 185;
+    this.H_CARRIER = 14;
+    this.R_MECH_HOUR_IN = 192;
+    this.R_MECH_HOUR_OUT = 229;
+    this.R_MOTOR = 195.5;
+    this.R_DRIVE_ROLLER = this.R_MOTOR - this.R_CARRIER_OUT; // 10.5 — touches carrier outer edge
+    this.R_MOTOR_CUTOUT = 12.8;
+    this.MOTOR_HOUR_POS = 17.5; // Front-left near the 18h left support post (between 5 and 6 PM)
+    this.R_GUIDE_BEARING = 3.3;
 
     this.R_MIN_OUT = 168;
     this.R_MIN_IN = 132;
@@ -35,11 +47,13 @@ class GimbalClockRenderer {
     this.R_DISK = 122;
     this.T_DISK = 8;
 
-    this.POST_X = this.R_HOUR_OUT + 20;
+    this.POST_OFFSET = 20;
+    this.POST_X = this.R_HOUR_OUT + this.POST_OFFSET;           // 235 (Classic)
+    this.POST_X_MECH = this.R_MECH_HOUR_OUT + this.POST_OFFSET; // 249 (Mech)
     this.POST_RADIUS = 7.5;
     this.BASE_TOP_Y = -196;
     this.BASE_HEIGHT = 28;
-    this.BASE_WIDTH = 520;
+    this.BASE_WIDTH = 544;
     this.BASE_DEPTH = 210;
 
     // Camera framing defaults
@@ -60,6 +74,20 @@ class GimbalClockRenderer {
     this._demoStartRealMs = null;
     this._demoStartHour24 = 0;
     this._lastRealHour24 = 0;
+
+    // Mech mode: OFF by default. Elaborates the clock with nested rotating carrier ring,
+    // support bearings, vertical drive motor, circular cutout, and drive roller.
+    this.mechEnabled = options.mechEnabled !== undefined ? options.mechEnabled : false;
+
+    // Mode-switched mesh groups & animated roller references
+    this.postAssemblies = []; // { group, side }
+    this.classicHourGroup = null;
+    this.classicHourIndicator = null;
+    this.classicOppositeCoupler = null;
+    this.mechStatHourGroup = null;
+    this.mechCarrierGroup = null;
+    this.mechDriveRollerPivot = null;
+    this.mechBearingRollerPivots = [];
 
     // Three.js objects
     this.container = null;
@@ -211,6 +239,21 @@ class GimbalClockRenderer {
         roughness: 0.28,
         metalness: 0.45
       }),
+      motorHousing: new THREE.MeshStandardMaterial({
+        color: 0x4b515c,
+        roughness: 0.38,
+        metalness: 0.48
+      }),
+      rollerTire: new THREE.MeshStandardMaterial({
+        color: 0x262930,
+        roughness: 0.55,
+        metalness: 0.18
+      }),
+      steelShaft: new THREE.MeshStandardMaterial({
+        color: 0xe2e7ee,
+        roughness: 0.22,
+        metalness: 0.60
+      }),
       woodBase: new THREE.MeshStandardMaterial({
         map: this._createWoodTexture(),
         roughness: 0.72,
@@ -225,7 +268,10 @@ class GimbalClockRenderer {
 
     this._buildStandAndBase();
     this._buildHorizontalHourRing();
+    this._buildMechStationaryHourAssembly();
     this._buildVerticalMinuteRingAndDisk();
+    this._buildMechRotatingCarrierAssembly();
+    this._applyMechVisibility();
   }
 
   // =========================================================================
@@ -243,7 +289,8 @@ class GimbalClockRenderer {
     baseMesh.castShadow = true;
     standGroup.add(baseMesh);
 
-    // Two vertical cylindrical posts on left (-X) and right (+X)
+    // Two vertical cylindrical posts on left (-X) and right (+X), each in its own sub-group
+    // so X shifts cleanly between Classic (R_HOUR_OUT + 20) and Mech (R_MECH_HOUR_OUT + 20).
     const postTopY = 18;
     const postHeight = postTopY - this.BASE_TOP_Y;
     const postCenterY = (postTopY + this.BASE_TOP_Y) / 2;
@@ -252,50 +299,56 @@ class GimbalClockRenderer {
     const footFlangeGeo = new THREE.CylinderGeometry(this.POST_RADIUS * 1.6, this.POST_RADIUS * 1.75, 4, 32);
     const topCapGeo = new THREE.CylinderGeometry(this.POST_RADIUS * 0.92, this.POST_RADIUS * 0.92, 4, 32);
 
-    // Horizontal mounting pin connecting each post to the outer horizontal ring
-    const pinLength = (this.POST_X - this.R_HOUR_OUT) + this.POST_RADIUS + 6;
+    // Horizontal mounting pin connecting each post inward by POST_OFFSET to the outer horizontal ring
+    const pinLength = this.POST_OFFSET + this.POST_RADIUS + 6;
     const pinGeo = new THREE.CylinderGeometry(4.5, 4.5, pinLength, 24);
     pinGeo.rotateZ(Math.PI / 2);
 
     const brassKnobGeo = new THREE.CylinderGeometry(5.5, 5.5, 6, 24);
     brassKnobGeo.rotateZ(Math.PI / 2);
 
+    this.postAssemblies = [];
     [-1, 1].forEach((side) => {
-      const xPos = side * this.POST_X;
+      const postSubGroup = new THREE.Group();
+      postSubGroup.position.x = side * this.POST_X;
+      standGroup.add(postSubGroup);
 
       const post = new THREE.Mesh(postGeo, this.materials.metalBody);
-      post.position.set(xPos, postCenterY, 0);
+      post.position.set(0, postCenterY, 0);
       post.castShadow = true;
       post.receiveShadow = true;
-      standGroup.add(post);
+      postSubGroup.add(post);
 
       const foot = new THREE.Mesh(footFlangeGeo, this.materials.metalDarkTrim);
-      foot.position.set(xPos, this.BASE_TOP_Y + 2, 0);
+      foot.position.set(0, this.BASE_TOP_Y + 2, 0);
       foot.receiveShadow = true;
-      standGroup.add(foot);
+      postSubGroup.add(foot);
 
       const topCap = new THREE.Mesh(topCapGeo, this.materials.brassAccent);
-      topCap.position.set(xPos, postTopY + 2, 0);
-      standGroup.add(topCap);
+      topCap.position.set(0, postTopY + 2, 0);
+      postSubGroup.add(topCap);
 
-      // Pin bridging post to horizontal ring outer edge
+      // Pin bridging post inward to horizontal ring outer edge
       const pin = new THREE.Mesh(pinGeo, this.materials.brassAccent);
-      pin.position.set(side * (this.R_HOUR_OUT + (this.POST_X - this.R_HOUR_OUT) / 2), 0, 0);
+      pin.position.set(-side * (this.POST_OFFSET / 2), 0, 0);
       pin.castShadow = true;
-      standGroup.add(pin);
+      postSubGroup.add(pin);
 
       // Small outer brass cap on outside of post
       const knob = new THREE.Mesh(brassKnobGeo, this.materials.brassAccent);
-      knob.position.set(side * (this.POST_X + this.POST_RADIUS + 3), 0, 0);
-      standGroup.add(knob);
+      knob.position.set(side * (this.POST_RADIUS + 3), 0, 0);
+      postSubGroup.add(knob);
+
+      this.postAssemblies.push({ group: postSubGroup, side });
     });
   }
 
   // =========================================================================
-  // 2. OUTER HORIZONTAL 24-HOUR RING (STATIONARY)
+  // 2. OUTER HORIZONTAL 24-HOUR RING (CLASSIC MODE — STATIONARY)
   // =========================================================================
   _buildHorizontalHourRing() {
     const group = new THREE.Group();
+    this.classicHourGroup = group;
     this.clockRoot.add(group);
 
     // Solid extruded metal annulus (centered vertically on y = 0)
@@ -307,7 +360,7 @@ class GimbalClockRenderer {
     group.add(ringBody);
 
     // High-resolution crisp dial texture on the top face (y = +H_HOUR/2 + epsilon)
-    const topDialTex = this._createHourRingTexture();
+    const topDialTex = this._createHourRingTexture(this.R_HOUR_IN, this.R_HOUR_OUT, false);
     const topDialMat = new THREE.MeshStandardMaterial({
       map: topDialTex,
       roughness: 0.42,
@@ -320,6 +373,290 @@ class GimbalClockRenderer {
     topFace.position.y = this.H_HOUR / 2 + 0.15;
     topFace.receiveShadow = true;
     group.add(topFace);
+  }
+
+  // =========================================================================
+  // 2B. MECH MODE STATIONARY OUTER HOUR RING + MOTOR + CUTOUT + BEARINGS
+  // =========================================================================
+  _buildMechStationaryHourAssembly() {
+    const group = new THREE.Group();
+    this.mechStatHourGroup = group;
+    this.clockRoot.add(group);
+
+    const outerR = this.R_MECH_HOUR_OUT;
+    const innerR = this.R_MECH_HOUR_IN;
+    const motorAlpha = (this.MOTOR_HOUR_POS / 24) * Math.PI * 2;
+
+    // 1. Stationary outer 24-hour ring WITH circular motor cutout in its inner edge
+    const ringShape = this._createAnnulusShapeWithCutout(
+      outerR,
+      innerR,
+      this.R_MOTOR,
+      this.R_MOTOR_CUTOUT,
+      motorAlpha
+    );
+
+    const ringBodyGeo = new THREE.ExtrudeGeometry(ringShape, {
+      depth: this.H_HOUR,
+      curveSegments: 96,
+      bevelEnabled: false
+    });
+    ringBodyGeo.translate(0, 0, -this.H_HOUR / 2);
+    ringBodyGeo.rotateX(-Math.PI / 2);
+    const ringBody = new THREE.Mesh(ringBodyGeo, this.materials.metalBody);
+    ringBody.castShadow = true;
+    ringBody.receiveShadow = true;
+    group.add(ringBody);
+
+    // Matching top dial surface with exact geometric circular cutout
+    const topFaceGeo = new THREE.ShapeGeometry(ringShape, 96);
+    const pos = topFaceGeo.attributes.position;
+    const uv = topFaceGeo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      uv.setXY(i, (x / outerR + 1) / 2, (y / outerR + 1) / 2);
+    }
+    uv.needsUpdate = true;
+
+    const topDialTex = this._createHourRingTexture(innerR, outerR, true);
+    const topDialMat = new THREE.MeshStandardMaterial({
+      map: topDialTex,
+      roughness: 0.42,
+      metalness: 0.14
+    });
+    const topFace = new THREE.Mesh(topFaceGeo, topDialMat);
+    topFace.rotation.x = -Math.PI / 2;
+    topFace.position.y = this.H_HOUR / 2 + 0.15;
+    topFace.receiveShadow = true;
+    group.add(topFace);
+
+    // 2. Vertical Cylindrical Drive Motor + Shaft + Drive Roller at front-left (17.5h)
+    const motorX = this.R_MOTOR * Math.sin(motorAlpha);
+    const motorZ = -this.R_MOTOR * Math.cos(motorAlpha);
+
+    const motorUnit = new THREE.Group();
+    motorUnit.position.set(motorX, 0, motorZ);
+    // Orient local +X radially outward from clock center so mounting bracket points under the stationary ring
+    const radialOutAngle = Math.atan2(motorZ, motorX); // standard XZ angle from +X
+    motorUnit.rotation.y = -radialOutAngle;
+    group.add(motorUnit);
+
+    // Main cylindrical motor body (vertical axis, hanging below bottom edge y = -8 of stationary ring)
+    const motorBodyH = 28;
+    const motorBodyGeo = new THREE.CylinderGeometry(11.5, 11.5, motorBodyH, 32);
+    const motorBody = new THREE.Mesh(motorBodyGeo, this.materials.motorHousing);
+    motorBody.position.y = -this.H_HOUR / 2 - 4 - motorBodyH / 2; // y = -26 (-12..-40)
+    motorBody.castShadow = true;
+    motorBody.receiveShadow = true;
+    motorUnit.add(motorBody);
+
+    // Upper brass gearhead collar flush against underside of stationary ring (y = -12..-8)
+    const collarGeo = new THREE.CylinderGeometry(8.8, 9.5, 4.2, 28);
+    const collar = new THREE.Mesh(collarGeo, this.materials.brassAccent);
+    collar.position.y = -this.H_HOUR / 2 - 2.0;
+    motorUnit.add(collar);
+
+    // Bottom end-cap on motor
+    const endCapGeo = new THREE.CylinderGeometry(10.8, 9.8, 2.5, 28);
+    const endCap = new THREE.Mesh(endCapGeo, this.materials.metalDarkTrim);
+    endCap.position.y = -this.H_HOUR / 2 - 4 - motorBodyH - 1.25;
+    motorUnit.add(endCap);
+
+    // Mounting flange bolting the motor housing solidly to the underside of the stationary outer ring
+    const bracketGeo = new THREE.BoxGeometry(24, 3.2, 18);
+    const bracket = new THREE.Mesh(bracketGeo, this.materials.metalDarkTrim);
+    bracket.position.set(11, -this.H_HOUR / 2 - 1.6, 0);
+    bracket.castShadow = true;
+    motorUnit.add(bracket);
+
+    const screwGeo = new THREE.CylinderGeometry(1.6, 1.6, 1.2, 14);
+    [-5.5, 5.5].forEach((sz) => {
+      const screw = new THREE.Mesh(screwGeo, this.materials.brassAccent);
+      screw.position.set(18.5, -this.H_HOUR / 2 - 3.4, sz);
+      motorUnit.add(screw);
+    });
+
+    // Vertical motor shaft projecting upward into the circular cutout (recessed below y = +8 so red pointer clears)
+    const shaftBottomY = -this.H_HOUR / 2 - 2;
+    const shaftTopY = 6.2;
+    const shaftGeo = new THREE.CylinderGeometry(2.0, 2.0, shaftTopY - shaftBottomY, 20);
+    const shaft = new THREE.Mesh(shaftGeo, this.materials.steelShaft);
+    shaft.position.y = (shaftTopY + shaftBottomY) / 2;
+    motorUnit.add(shaft);
+
+    // Spinning Horizontal Drive Roller inside the circular cutout, touching R_CARRIER_OUT (185.0)
+    this.mechDriveRollerPivot = new THREE.Group();
+    motorUnit.add(this.mechDriveRollerPivot);
+
+    const rollerH = 8.0; // y = -4..+4
+    // Outer high-friction dark traction tire
+    const tireGeo = new THREE.CylinderGeometry(this.R_DRIVE_ROLLER, this.R_DRIVE_ROLLER, rollerH, 36);
+    const tire = new THREE.Mesh(tireGeo, this.materials.rollerTire);
+    tire.castShadow = true;
+    this.mechDriveRollerPivot.add(tire);
+
+    // Inner brass wheel core slightly taller by 0.2 so it stands out sharply inside the tire
+    const coreGeo = new THREE.CylinderGeometry(this.R_DRIVE_ROLLER - 1.6, this.R_DRIVE_ROLLER - 1.6, rollerH + 0.3, 32);
+    const core = new THREE.Mesh(coreGeo, this.materials.brassAccent);
+    this.mechDriveRollerPivot.add(core);
+
+    // 4 machined dark spoke bars across the top & bottom of the brass roller so rotation is unmistakable
+    const spokeBarGeo = new THREE.BoxGeometry((this.R_DRIVE_ROLLER - 2.2) * 2, rollerH + 0.6, 1.4);
+    for (let k = 0; k < 2; k++) {
+      const bar = new THREE.Mesh(spokeBarGeo, this.materials.motorHousing);
+      bar.rotation.y = (k * Math.PI) / 2;
+      this.mechDriveRollerPivot.add(bar);
+    }
+
+    // 3. Five Flanged Support/Guide Bearings around the perimeter (60° spacing, skipping 17.5h motor slot)
+    this.mechBearingRollerPivots = [];
+    const bearingHours = [1.5, 5.5, 9.5, 13.5, 21.5];
+    const rBearingPos = this.R_CARRIER_OUT + this.R_GUIDE_BEARING; // 188.3 (centered inside 185..192 gap)
+
+    bearingHours.forEach((bh) => {
+      const bAlpha = (bh / 24) * Math.PI * 2;
+      const bx = rBearingPos * Math.sin(bAlpha);
+      const bz = -rBearingPos * Math.cos(bAlpha);
+
+      const bUnit = new THREE.Group();
+      bUnit.position.set(bx, 0, bz);
+      const bOutAngle = Math.atan2(bz, bx);
+      bUnit.rotation.y = -bOutAngle; // +X points radially outward under the stationary ring
+      group.add(bUnit);
+
+      // Small underside L-bracket anchored under the stationary outer ring
+      const bBracketGeo = new THREE.BoxGeometry(15, 2.4, 8.5);
+      const bBracket = new THREE.Mesh(bBracketGeo, this.materials.metalDarkTrim);
+      bBracket.position.set(6.5, -this.H_HOUR / 2 - 1.2, 0);
+      bUnit.add(bBracket);
+
+      // Vertical steel bearing pin (y = -9.2..+5.8, recessed below y = +8 so red pointer bridge clears)
+      const bPinGeo = new THREE.CylinderGeometry(1.1, 1.1, 15.0, 16);
+      const bPin = new THREE.Mesh(bPinGeo, this.materials.steelShaft);
+      bPin.position.y = -1.7;
+      bUnit.add(bPin);
+
+      // Spinning flanged bearing roller
+      const bPivot = new THREE.Group();
+      bUnit.add(bPivot);
+
+      // Main cylindrical steel bearing barrel rolling against R_CARRIER_OUT
+      const barrelGeo = new THREE.CylinderGeometry(this.R_GUIDE_BEARING, this.R_GUIDE_BEARING, 11.2, 24);
+      const barrel = new THREE.Mesh(barrelGeo, this.materials.steelShaft);
+      barrel.position.y = -0.9; // y = -6.5..+4.7
+      bPivot.add(barrel);
+
+      // Wider lower brass support flange (r = 5.0 at y = -7.9..-6.6) physically cradling the bottom edge
+      // of the inner rotating carrier ring (which sits at y = -7..+7) so it cannot drop through!
+      const flangeGeo = new THREE.CylinderGeometry(5.0, 4.8, 1.3, 24);
+      const flange = new THREE.Mesh(flangeGeo, this.materials.brassAccent);
+      flange.position.y = -7.25;
+      bPivot.add(flange);
+
+      // Cross-slot indicator on top of bearing roller so rolling motion is visible up close
+      const slotGeo = new THREE.BoxGeometry(this.R_GUIDE_BEARING * 1.75, 0.5, 0.9);
+      const slot = new THREE.Mesh(slotGeo, this.materials.motorHousing);
+      slot.position.y = 4.8;
+      bPivot.add(slot);
+
+      this.mechBearingRollerPivots.push(bPivot);
+    });
+  }
+
+  // =========================================================================
+  // 3B. MECH MODE INNER ROTATING HORIZONTAL CARRIER RING (ATTACHED TO MINUTE RING)
+  // =========================================================================
+  _buildMechRotatingCarrierAssembly() {
+    // Child of verticalRingGroup so it rotates around world Y in exact lockstep with the minute ring!
+    const group = new THREE.Group();
+    this.mechCarrierGroup = group;
+    this.verticalRingGroup.add(group);
+
+    // 1. Inner rotating horizontal carrier ring (R = 170..185, height = 14 -> y = -7..+7)
+    const carrierGeo = this._createExtrudedAnnulus(
+      this.R_CARRIER_OUT,
+      this.R_CARRIER_IN,
+      this.H_CARRIER,
+      128
+    );
+    carrierGeo.rotateX(-Math.PI / 2);
+    const carrierMat = new THREE.MeshStandardMaterial({
+      color: 0xb7bfca,
+      roughness: 0.34,
+      metalness: 0.36
+    });
+    const carrierMesh = new THREE.Mesh(carrierGeo, carrierMat);
+    carrierMesh.castShadow = true;
+    carrierMesh.receiveShadow = true;
+    group.add(carrierMesh);
+
+    // 12 small recessed brass rivets/screws around the top & bottom of the carrier ring
+    // so its rotation along with the vertical minute ring is immediately obvious to the eye
+    const rivetGeo = new THREE.CylinderGeometry(1.5, 1.5, this.H_CARRIER + 0.5, 14);
+    const rMid = (this.R_CARRIER_IN + this.R_CARRIER_OUT) * 0.5;
+    for (let i = 0; i < 12; i++) {
+      // Skip i = 3 (+X) and i = 9 (-X) where the structural mounting brackets sit
+      if (i === 3 || i === 9) continue;
+      const a = (i / 12) * Math.PI * 2;
+      const rivet = new THREE.Mesh(rivetGeo, this.materials.brassAccent);
+      rivet.position.set(rMid * Math.sin(a), 0, -rMid * Math.cos(a));
+      group.add(rivet);
+    }
+
+    // 2. Physical structural saddle brackets joining the vertical minute ring (R_MIN_OUT = 168)
+    //    to the inner rotating carrier ring (R_CARRIER_IN = 170) at both -X and +X
+    const saddleSpan = (this.R_CARRIER_IN - this.R_MIN_OUT) + 4;
+    const saddleGeo = new THREE.BoxGeometry(saddleSpan, this.H_CARRIER, 13);
+    [-1, 1].forEach((side) => {
+      const saddle = new THREE.Mesh(saddleGeo, this.materials.metalDarkTrim);
+      saddle.position.set(side * ((this.R_MIN_OUT + this.R_CARRIER_IN) * 0.5), 0, 0);
+      saddle.castShadow = true;
+      group.add(saddle);
+    });
+
+    // 3. Extended Red Hour Indicator Bridge:
+    //    Bridges from the vertical minute ring's -X edge (-167), across the top of the rotating
+    //    horizontal carrier ring (-170..-185), and steps cleanly at y >= +8.5 across the bearing gap
+    //    (-185..-192, clearing above the drive roller & bearings) to point at the outer stationary hour ring!
+    const bridgeGroup = new THREE.Group();
+    group.add(bridgeGroup);
+
+    // Lower red anchor saddle sitting right on the carrier ring top (x = -167..-185, y = +6.8..+10.8)
+    const anchorGeo = new THREE.BoxGeometry(18.5, 4.0, 12.0);
+    const anchor = new THREE.Mesh(anchorGeo, this.materials.redIndicator);
+    anchor.position.set(-176.0, 8.8, 0);
+    anchor.castShadow = true;
+    bridgeGroup.add(anchor);
+
+    // Upper cantilevered red pointer arm (y = +8.6..+11.4) spanning from -167 out to sharp tip at -198.5
+    const baseX = -this.R_MIN_OUT + 1;       // -167
+    const shoulderX = -this.R_MECH_HOUR_IN;  // -192
+    const tipX = -this.R_MECH_HOUR_IN - 6.5; // -198.5 (over inner ticks of outer stationary hour ring)
+
+    const ptrShape = new THREE.Shape();
+    ptrShape.moveTo(baseX, -6.2);
+    ptrShape.lineTo(baseX, 6.2);
+    ptrShape.lineTo(shoulderX, 4.2);
+    ptrShape.lineTo(tipX, 0);
+    ptrShape.lineTo(shoulderX, -4.2);
+    ptrShape.closePath();
+
+    const ptrThickness = 2.8;
+    const ptrGeo = new THREE.ExtrudeGeometry(ptrShape, {
+      depth: ptrThickness,
+      bevelEnabled: true,
+      bevelThickness: 0.45,
+      bevelSize: 0.4,
+      bevelSegments: 2
+    });
+    ptrGeo.translate(0, 0, -ptrThickness / 2);
+    ptrGeo.rotateX(Math.PI / 2);
+
+    const ptrMesh = new THREE.Mesh(ptrGeo, this.materials.redIndicator);
+    ptrMesh.position.y = 10.2; // Bottom at ~8.6 (clears stationary ring top 8.15 & recessed rollers <= 6.2)
+    ptrMesh.castShadow = true;
+    bridgeGroup.add(ptrMesh);
   }
 
   // =========================================================================
@@ -365,16 +702,18 @@ class GimbalClockRenderer {
     backFace.receiveShadow = true;
     this.verticalRingGroup.add(backFace);
 
-    // --- Red Hour Indicator on ONE side (-X outer edge of vertical ring) ---
+    // --- Red Hour Indicator on ONE side (-X outer edge of vertical ring, Classic mode) ---
     const hourIndicator = this._createHourIndicatorMesh();
+    this.classicHourIndicator = hourIndicator;
     this.verticalRingGroup.add(hourIndicator);
 
-    // --- Subtle neutral metal support coupler on the opposite side (+X, no red) ---
+    // --- Subtle neutral metal support coupler on the opposite side (+X, no red, Classic mode) ---
     const gap = this.R_HOUR_IN - this.R_MIN_OUT;
     const oppositeCouplerGeo = new THREE.BoxGeometry(gap + 2, 10, 10);
     const oppositeCoupler = new THREE.Mesh(oppositeCouplerGeo, this.materials.metalDarkTrim);
     oppositeCoupler.position.set(this.R_MIN_OUT + gap / 2, 0, 0);
     oppositeCoupler.castShadow = true;
+    this.classicOppositeCoupler = oppositeCoupler;
     this.verticalRingGroup.add(oppositeCoupler);
 
     // --- Inner Disk Pivot (rotates around local Z axis once per hour) ---
@@ -561,6 +900,41 @@ class GimbalClockRenderer {
     return geo;
   }
 
+  /**
+   * Builds a 2D annulus THREE.Shape (outerR, innerR) whose inner hole includes a circular
+   * arc cutout of radius cutoutR centered at distance cutoutDist and hour-angle cutoutAlpha.
+   */
+  _createAnnulusShapeWithCutout(outerR, innerR, cutoutDist, cutoutR, cutoutAlpha) {
+    const shape = new THREE.Shape();
+    shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
+
+    const xm = cutoutDist * Math.sin(cutoutAlpha);
+    const ym = cutoutDist * Math.cos(cutoutAlpha);
+    const thetaM = Math.atan2(ym, xm);
+    const delta1 = Math.acos(
+      (innerR * innerR + cutoutDist * cutoutDist - cutoutR * cutoutR) / (2 * innerR * cutoutDist)
+    );
+
+    const pPlusX = innerR * Math.cos(thetaM + delta1);
+    const pPlusY = innerR * Math.sin(thetaM + delta1);
+    const pMinusX = innerR * Math.cos(thetaM - delta1);
+    const pMinusY = innerR * Math.sin(thetaM - delta1);
+
+    const psiPlus = Math.atan2(pPlusY - ym, pPlusX - xm);
+    let psiMinus = Math.atan2(pMinusY - ym, pMinusX - xm);
+    while (psiMinus > psiPlus) {
+      psiMinus -= Math.PI * 2;
+    }
+
+    const hole = new THREE.Path();
+    // Trace main inner circle clockwise from P_minus around to P_plus, then bite outward CW around cutout circle
+    hole.absarc(0, 0, innerR, thetaM - delta1, thetaM + delta1 - Math.PI * 2, true);
+    hole.absarc(xm, ym, cutoutR, psiPlus, psiMinus, true);
+    shape.holes.push(hole);
+
+    return shape;
+  }
+
   _createPlanarRingGeometry(innerR, outerR, segments = 128) {
     const geo = new THREE.RingGeometry(innerR, outerR, segments, 1);
     const pos = geo.attributes.position;
@@ -598,14 +972,14 @@ class GimbalClockRenderer {
    * - AM hours (0..11): black 12, 1, 2, ..., 11
    * - PM hours (12..23): red 12, 1, 2, ..., 11
    */
-  _createHourRingTexture() {
+  _createHourRingTexture(innerR = this.R_HOUR_IN, outerR = this.R_HOUR_OUT, withMotorCutout = false) {
     const size = 2048;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d');
     const c = size / 2;
-    const scale = c / this.R_HOUR_OUT;
+    const scale = c / outerR;
 
     // Clean light brushed-aluminum backdrop
     ctx.fillStyle = '#e3e6eb';
@@ -614,7 +988,7 @@ class GimbalClockRenderer {
     // Subtle concentric brushed finish rings
     ctx.strokeStyle = 'rgba(120, 128, 140, 0.08)';
     ctx.lineWidth = 1.5;
-    for (let r = this.R_HOUR_IN * scale; r <= this.R_HOUR_OUT * scale; r += 6) {
+    for (let r = innerR * scale; r <= outerR * scale; r += 6) {
       ctx.beginPath();
       ctx.arc(c, c, r, 0, Math.PI * 2);
       ctx.stroke();
@@ -624,20 +998,35 @@ class GimbalClockRenderer {
     ctx.strokeStyle = 'rgba(60, 65, 75, 0.35)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(c, c, (this.R_HOUR_IN + 1.2) * scale, 0, Math.PI * 2);
+    ctx.arc(c, c, (innerR + 1.2) * scale, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(c, c, (this.R_HOUR_OUT - 1.2) * scale, 0, Math.PI * 2);
+    ctx.arc(c, c, (outerR - 1.2) * scale, 0, Math.PI * 2);
     ctx.stroke();
 
-    const rInnerPx = this.R_HOUR_IN * scale;
-    const rTextPx = ((this.R_HOUR_IN + this.R_HOUR_OUT) * 0.5 + 3.5) * scale;
+    // Machined rim accent around the circular drive-roller cutout in Mech mode
+    if (withMotorCutout) {
+      const mAlpha = (this.MOTOR_HOUR_POS / 24) * Math.PI * 2;
+      const mCx = c + this.R_MOTOR * scale * Math.sin(mAlpha);
+      const mCy = c - this.R_MOTOR * scale * Math.cos(mAlpha);
+      ctx.strokeStyle = 'rgba(60, 65, 75, 0.45)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(mCx, mCy, (this.R_MOTOR_CUTOUT + 1.1) * scale, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    const rInnerPx = innerR * scale;
+    const rTextPx = ((innerR + outerR) * 0.5 + 3.5) * scale;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
     // 48 half-hour sub-ticks + 24 major hour ticks and numerals
     for (let i = 0; i < 48; i++) {
+      // Skip the single half-hour sub-tick right at 17.5h when the circular motor cutout occupies that spot
+      if (withMotorCutout && i === Math.round(this.MOTOR_HOUR_POS * 2)) continue;
+
       const alpha = (i / 48) * Math.PI * 2;
       const isHour = (i % 2 === 0);
       const hour = i / 2;
@@ -938,6 +1327,32 @@ class GimbalClockRenderer {
     }
   }
 
+  /**
+   * Toggle Mech mode (elaborated carrier ring, bearings, drive motor & roller).
+   */
+  setMechEnabled(enabled) {
+    const next = Boolean(enabled);
+    if (this.mechEnabled === next) return;
+    this.mechEnabled = next;
+    this._applyMechVisibility();
+  }
+
+  _applyMechVisibility() {
+    const isMech = this.mechEnabled;
+    if (this.classicHourGroup) this.classicHourGroup.visible = !isMech;
+    if (this.classicHourIndicator) this.classicHourIndicator.visible = !isMech;
+    if (this.classicOppositeCoupler) this.classicOppositeCoupler.visible = !isMech;
+
+    if (this.mechStatHourGroup) this.mechStatHourGroup.visible = isMech;
+    if (this.mechCarrierGroup) this.mechCarrierGroup.visible = isMech;
+
+    const targetPostX = isMech ? this.POST_X_MECH : this.POST_X;
+    for (let i = 0; i < this.postAssemblies.length; i++) {
+      const item = this.postAssemblies[i];
+      item.group.position.x = item.side * targetPostX;
+    }
+  }
+
   resize(width, height) {
     if (!this.renderer || !this.camera) return;
     const w = width || window.innerWidth;
@@ -1142,7 +1557,20 @@ class GimbalClockRenderer {
     //    Red hour indicator sits on local -X; theta_y = -alpha - PI/2 aligns it with
     //    (sin(alpha), 0, -cos(alpha)) where h=0 (midnight) is at -Z and h=12 (noon) is at +Z.
     const hourAlpha = (continuousHour24 / 24) * Math.PI * 2;
-    this.verticalRingGroup.rotation.y = -hourAlpha - Math.PI / 2;
+    const ringYaw = -hourAlpha - Math.PI / 2;
+    this.verticalRingGroup.rotation.y = ringYaw;
+
+    // 1b. In Mech mode, spin the external drive roller and 5 guide bearing rollers without slip
+    //     against the outer edge (R_CARRIER_OUT) of the rotating inner carrier ring!
+    if (this.mechEnabled) {
+      if (this.mechDriveRollerPivot) {
+        this.mechDriveRollerPivot.rotation.y = -(this.R_CARRIER_OUT / this.R_DRIVE_ROLLER) * ringYaw;
+      }
+      const bearingRatio = -(this.R_CARRIER_OUT / this.R_GUIDE_BEARING);
+      for (let i = 0; i < this.mechBearingRollerPivots.length; i++) {
+        this.mechBearingRollerPivots[i].rotation.y = bearingRatio * ringYaw;
+      }
+    }
 
     // 2. Inner disk rotates around vertical ring's local Z normal once per hour
     //    Red minute indicator sits at local +Y; rotation.z = -beta aligns it with

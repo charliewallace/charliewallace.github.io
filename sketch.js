@@ -857,6 +857,18 @@ function oneTimeInit() {
     }
   });
 
+  // Gimbal Mech mode button (OFF by default; shows nested carrier ring, bearings, motor & drive roller)
+  var btnGimbalMech = select('#btn-gimbal-mech');
+  if (btnGimbalMech) btnGimbalMech.mousePressed(() => {
+    if (gimbalRenderer && gimbalRenderer.active) {
+      const nextMech = !gimbalRenderer.mechEnabled;
+      gimbalRenderer.setMechEnabled(nextMech);
+      if (nextMech) btnGimbalMech.addClass('toggled-on');
+      else btnGimbalMech.removeClass('toggled-on');
+      updateUrlHash();
+    }
+  });
+
 
   // Setup Modal Change Listeners
   var selHours = select('#select-shape-hours');
@@ -1221,10 +1233,11 @@ function parseUrlHash() {
   }
 
   // Gimbal state - store for later application
-  if (params.has('gimbalFollow') || params.has('gimbalDemo')) {
+  if (params.has('gimbalFollow') || params.has('gimbalDemo') || params.has('gimbalMech')) {
     window._initialGimbalState = {
       follow: params.get('gimbalFollow') !== '0', // Default true
-      demo: params.get('gimbalDemo') === '1'      // Default false
+      demo: params.get('gimbalDemo') === '1',     // Default false
+      mech: params.get('gimbalMech') === '1'      // Default false
     };
   }
 
@@ -1573,6 +1586,11 @@ function applyInitialState() {
       const btnDemoEl = select('#btn-gimbal-demo');
       if (btnDemoEl) btnDemoEl.addClass('toggled-on');
     }
+    if (gState.mech === true) {
+      gimbalRenderer.setMechEnabled(true);
+      const btnMechEl = select('#btn-gimbal-mech');
+      if (btnMechEl) btnMechEl.addClass('toggled-on');
+    }
     delete window._initialGimbalState;
   }
 
@@ -1627,7 +1645,7 @@ function updateUrlHash() {
     'tickScheme', 'rotation', 'demo', 'showHours', 'dali', 'dayNight',
     'otherLat', 'otherLon', 'otherTz', 'otherCity',
     'steampunkStyle', 'pov', 'stmpnkNumRadial', 'stmpnkTextures', 'stmpnkUseGears',
-    'gimbalFollow', 'gimbalDemo'
+    'gimbalFollow', 'gimbalDemo', 'gimbalMech'
   ];
   managedKeys.forEach(key => params.delete(key));
 
@@ -1834,6 +1852,9 @@ function updateUrlHash() {
     }
     if (gimbalRenderer.demoEnabled) {
       params.set('gimbalDemo', '1');
+    }
+    if (gimbalRenderer.mechEnabled) {
+      params.set('gimbalMech', '1');
     }
   }
 
@@ -4555,6 +4576,11 @@ function setClockMode(mode) {
     if (btnDemoEl && gimbalRenderer) {
       if (gimbalRenderer.demoEnabled) btnDemoEl.addClass('toggled-on');
       else btnDemoEl.removeClass('toggled-on');
+    }
+    const btnMechEl = select('#btn-gimbal-mech');
+    if (btnMechEl && gimbalRenderer) {
+      if (gimbalRenderer.mechEnabled) btnMechEl.addClass('toggled-on');
+      else btnMechEl.removeClass('toggled-on');
     }
     const gimbalOpt = select('#opt-gimbal');
     if (gimbalOpt) gimbalOpt.addClass('active');
