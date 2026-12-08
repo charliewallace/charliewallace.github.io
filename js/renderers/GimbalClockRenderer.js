@@ -166,7 +166,7 @@ class GimbalClockRenderer {
       this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
       this.controls.enableDamping = true;
       this.controls.dampingFactor = 0.06;
-      this.controls.zoomSpeed = 0.25;
+      this.controls.zoomSpeed = 0.15;
       this.controls.minDistance = 80;
       this.controls.maxDistance = 1800;
       this.controls.screenSpacePanning = true;
@@ -931,23 +931,14 @@ class GimbalClockRenderer {
       metalness: 0.36
     });
 
-    // Core annulus body from R = 122.0 out to open recessed step floor R = 132.4 across full thickness [-5.4, +5.4]
+    // Core annulus body from R = 122.0 out to open recessed step floor R = 132.4 across full thickness [-5.4, +5.4].
+    // Passing [faceMat, sideWallMat] colors the recessed step floor a completely uniform medium gray with
+    // zero overlapping geometry.
     const coreAnnulusGeo = this._createExtrudedAnnulus(rGroove, rInnerIn, innerT, 256);
-    const coreAnnulus = new THREE.Mesh(coreAnnulusGeo, innerRingMat);
+    const coreAnnulus = new THREE.Mesh(coreAnnulusGeo, [innerRingMat, this.materials.metalDarkTrim]);
     coreAnnulus.castShadow = true;
     coreAnnulus.receiveShadow = true;
     innerGroup.add(coreAnnulus);
-
-    // Open stepped recess surfaces (z in [1.5, 5.4] and [-5.4, -1.5], no outer wall) extending cleanly
-    // to both faces of the ring so the double-roller rims are clearly visible tangent to the step
-    const stepWidth = innerT / 2 - 1.5; // 3.9
-    const grooveBandGeo = new THREE.CylinderGeometry(rGroove + 0.02, rGroove + 0.02, stepWidth, 128, 1, true);
-    grooveBandGeo.rotateX(Math.PI / 2);
-    [-(1.5 + stepWidth / 2), 1.5 + stepWidth / 2].forEach((gz) => {
-      const gBand = new THREE.Mesh(grooveBandGeo, this.materials.metalDarkTrim);
-      gBand.position.z = gz;
-      innerGroup.add(gBand);
-    });
 
     // Raised central drive band between the two open recessed steps (z in [-1.5, +1.5], R = 132.4..134.3, future gear!)
     const raisedThick = 3.0;
