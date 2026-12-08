@@ -47,6 +47,20 @@ class GimbalClockRenderer {
     this.baseCameraDistance = 760;
     this.userInteracted = false;
 
+    // Follow mode (ON by default; turns off automatically if user manually orbits/zooms)
+    this.followEnabled = options.followEnabled !== undefined ? options.followEnabled : true;
+    this.onFollowChange = options.onFollowChange || null;
+    this._needsInitialFollowSnap = true;
+    this._updatingFollowCamera = false;
+    this._lastUpdateTimeMs = null;
+
+    // Demo (fast) mode: OFF by default. Advances 1 simulated hour every 10 real seconds
+    // so the inner disk flips faces (every 30 simulated minutes) once every 5 real seconds.
+    this.demoEnabled = options.demoEnabled !== undefined ? options.demoEnabled : false;
+    this._demoStartRealMs = null;
+    this._demoStartHour24 = 0;
+    this._lastRealHour24 = 0;
+
     // Three.js objects
     this.container = null;
     this.scene = null;
@@ -96,7 +110,11 @@ class GimbalClockRenderer {
       this.controls.maxDistance = 1800;
       this.controls.target.set(0, this.targetY, 0);
       this.controls.addEventListener('start', () => {
+        if (this._updatingFollowCamera) return;
         this.userInteracted = true;
+        if (this.followEnabled) {
+          this.setFollowEnabled(false, true);
+        }
       });
     }
 
@@ -860,6 +878,7 @@ class GimbalClockRenderer {
   // =========================================================================
   activate() {
     this.active = true;
+    this._lastUpdateTimeMs = null;
     const el = document.getElementById(this.containerId);
     if (el) {
       el.classList.remove('hidden');
@@ -869,9 +888,53 @@ class GimbalClockRenderer {
 
   deactivate() {
     this.active = false;
+    this._lastUpdateTimeMs = null;
     const el = document.getElementById(this.containerId);
     if (el) {
       el.classList.add('hidden');
+    }
+  }
+
+  /**
+   * Enable or disable Follow camera mode.
+   * @param {boolean} enabled
+   * @param {boolean} fromUserControl - true when disabled because user manually took camera control
+   */
+  setFollowEnabled(enabled, fromUserControl = false) {
+    const next = Boolean(enabled);
+    if (this.followEnabled === next) return;
+    this.followEnabled = next;
+    this._lastUpdateTimeMs = null;
+
+    if (next && this.controls) {
+      // Flush any residual OrbitControls drag inertia before smoothly gliding into Follow pose
+      this._updatingFollowCamera = true;
+      const wasDamping = this.controls.enableDamping;
+      this.controls.enableDamping = false;
+      this.controls.update();
+      this.controls.enableDamping = wasDamping;
+      this._updatingFollowCamera = false;
+    }
+
+    if (typeof this.onFollowChange === 'function') {
+      this.onFollowChange(this.followEnabled, fromUserControl);
+    }
+  }
+
+  /**
+   * Enable or disable Demo (speeded-up) mode.
+   * Advances 30 simulated minutes every 5 real seconds (1 hour per 10s) starting seamlessly
+   * from the current real time; returns to real time when turned off.
+   */
+  setDemoEnabled(enabled) {
+    const next = Boolean(enabled);
+    if (this.demoEnabled === next) return;
+    this.demoEnabled = next;
+    if (next) {
+      this._demoStartRealMs = performance.now();
+      this._demoStartHour24 = this._lastRealHour24;
+    } else {
+      this._demoStartRealMs = null;
     }
   }
 
@@ -883,7 +946,7 @@ class GimbalClockRenderer {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
 
-    if (!this.userInteracted) {
+    if (!this.userInteracted && !this.followEnabled) {
       this._positionDefaultCamera(w, h);
     }
   }
@@ -891,12 +954,112 @@ class GimbalClockRenderer {
   update(timeKeeper) {
     if (!this.active || !this.renderer) return;
 
-    if (this.controls) {
+    const continuousMin = this._updateKinematics(timeKeeper);
+
+    if (this.followEnabled) {
+      this._updateFollowCamera(continuousMin);
+    } else if (this.controls) {
       this.controls.update();
     }
 
-    this._updateKinematics(timeKeeper);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Smoothly steers the camera in spherical coordinates to keep:
+   * 1. Upper surface of the horizontal 24-hour ring clearly visible (elevation ~33.5°-35.5°, which also
+   *    drops the front horizontal ring arc below the seconds disk & minute-pointer track),
+   * 2. Front clockwise surface of the vertical minute ring facing the viewer (|psi| <= 38°),
+   * 3. Whichever face of the seconds disk is tilted upward viewed at ~32°-41° (sweeping front-left to
+   *    front-right over each 30-minute half-cycle, with a smooth ~1.5s pan across at :00 and :30),
+   * 4. Stationary left/right support posts dodged when the camera passes near ±X.
+   */
+  _updateFollowCamera(continuousMin) {
+    const nowMs = performance.now();
+    let dt = 1 / 60;
+    if (this._lastUpdateTimeMs !== null) {
+      dt = Math.min(0.1, Math.max(0.001, (nowMs - this._lastUpdateTimeMs) / 1000));
+    }
+    this._lastUpdateTimeMs = nowMs;
+
+    // 1. Desired relative angles (psi, targetElev) in the vertical minute ring's frame
+    const halfHourProgress = ((continuousMin % 30) + 30) % 30 / 30; // [0, 1)
+    const maxPsi = THREE.MathUtils.degToRad(38);
+    const psi = -maxPsi * Math.cos(Math.PI * halfHourProgress);
+    const targetElev = THREE.MathUtils.degToRad(33.5 + 2.0 * Math.sin(Math.PI * halfHourProgress));
+
+    // 2. Convert to world azimuth and dodge stationary vertical support posts at ±X (±PI/2)
+    const ringYaw = this.verticalRingGroup.rotation.y;
+    let targetAzim = ringYaw + psi;
+    const postClearance = THREE.MathUtils.degToRad(10);
+    const postAzimuths = [Math.PI / 2, -Math.PI / 2];
+    for (let i = 0; i < postAzimuths.length; i++) {
+      const postAz = postAzimuths[i];
+      const diff = Math.atan2(Math.sin(targetAzim - postAz), Math.cos(targetAzim - postAz));
+      if (Math.abs(diff) < postClearance) {
+        targetAzim = postAz + (diff >= 0 ? postClearance : -postClearance);
+      }
+    }
+
+    // 3. Responsive viewing distance
+    const aspect = this.camera.aspect || 1;
+    const distScale = aspect < 1.0 ? 1.0 / Math.max(aspect, 0.52) : 1.0;
+    const targetDist = this.baseCameraDistance * distScale;
+
+    // 4. Snap on very first frame, otherwise damp smoothly in spherical coordinates around the clock.
+    //    Use slightly brisker damping during Demo mode so the twice-per-hour flip settles cleanly within ~0.8s
+    //    of each 5-second half-cycle.
+    const snap = this._needsInitialFollowSnap;
+    this._needsInitialFollowSnap = false;
+    const dampRate = this.demoEnabled ? 4.5 : 2.6;
+    const t = snap ? 1.0 : (1.0 - Math.exp(-dampRate * dt));
+
+    const curTarget = this.controls
+      ? this.controls.target
+      : new THREE.Vector3(0, this.targetY, 0);
+
+    if (snap) {
+      curTarget.set(0, this.targetY, 0);
+    } else {
+      curTarget.x += (0 - curTarget.x) * t;
+      curTarget.y += (this.targetY - curTarget.y) * t;
+      curTarget.z += (0 - curTarget.z) * t;
+    }
+
+    let newAzim, newElev, newDist;
+    if (snap) {
+      newAzim = targetAzim;
+      newElev = targetElev;
+      newDist = targetDist;
+    } else {
+      const dx = this.camera.position.x - curTarget.x;
+      const dy = this.camera.position.y - curTarget.y;
+      const dz = this.camera.position.z - curTarget.z;
+      const curDist = Math.max(10, Math.sqrt(dx * dx + dy * dy + dz * dz));
+      const curHoriz = Math.sqrt(dx * dx + dz * dz);
+      const curElev = Math.atan2(dy, Math.max(curHoriz, 1e-5));
+      const curAzim = Math.atan2(dx, dz);
+
+      const deltaAz = Math.atan2(Math.sin(targetAzim - curAzim), Math.cos(targetAzim - curAzim));
+      newAzim = curAzim + deltaAz * t;
+      newElev = curElev + (targetElev - curElev) * t;
+      newDist = curDist + (targetDist - curDist) * t;
+    }
+
+    const cosElev = Math.cos(newElev);
+    this.camera.position.set(
+      curTarget.x + newDist * cosElev * Math.sin(newAzim),
+      curTarget.y + newDist * Math.sin(newElev),
+      curTarget.z + newDist * cosElev * Math.cos(newAzim)
+    );
+
+    if (this.controls) {
+      this._updatingFollowCamera = true;
+      this.controls.update();
+      this._updatingFollowCamera = false;
+    } else {
+      this.camera.lookAt(curTarget);
+    }
   }
 
   _updateKinematics(timeKeeper) {
@@ -916,8 +1079,24 @@ class GimbalClockRenderer {
 
     // Continuous seconds/minutes/hours for smooth gimbal ring & inner disk rotation
     const continuousSec = rawSec + ms / 1000;
-    const continuousMin = rawMin + continuousSec / 60;
-    const continuousHour24 = hour24 + continuousMin / 60;
+    const realContinuousMin = rawMin + continuousSec / 60;
+    const realContinuousHour24 = hour24 + realContinuousMin / 60;
+    this._lastRealHour24 = realContinuousHour24;
+
+    let continuousMin = realContinuousMin;
+    let continuousHour24 = realContinuousHour24;
+
+    if (this.demoEnabled) {
+      if (this._demoStartRealMs === null) {
+        this._demoStartRealMs = performance.now();
+        this._demoStartHour24 = realContinuousHour24;
+      }
+      // 1 simulated hour per 10 real seconds => 30-minute disk flip every 5 real seconds
+      const elapsedSec = (performance.now() - this._demoStartRealMs) / 1000;
+      const totalDemoHours = this._demoStartHour24 + (elapsedSec / 10.0);
+      continuousHour24 = ((totalDemoHours % 24) + 24) % 24;
+      continuousMin = (continuousHour24 * 60) % 60;
+    }
 
     // 1. Vertical ring rotates around Y once per 24 hours (clockwise viewed from above)
     //    Red hour indicator sits on local -X; theta_y = -alpha - PI/2 aligns it with
@@ -938,5 +1117,7 @@ class GimbalClockRenderer {
     const secGamma = (discreteSec / 60) * Math.PI * 2;
     this.secondHandPivotA.rotation.z = -secGamma;
     this.secondHandPivotB.rotation.z = -secGamma;
+
+    return continuousMin;
   }
 }

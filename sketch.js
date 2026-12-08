@@ -419,7 +419,16 @@ function oneTimeInit() {
     });
     spiroClockRenderer.init();
 
-    gimbalRenderer = new GimbalClockRenderer('gimbal-container');
+    gimbalRenderer = new GimbalClockRenderer('gimbal-container', {
+      onFollowChange: (isEnabled) => {
+        const btnFollow = select('#btn-gimbal-follow');
+        if (btnFollow) {
+          if (isEnabled) btnFollow.addClass('toggled-on');
+          else btnFollow.removeClass('toggled-on');
+        }
+        updateUrlHash();
+      }
+    });
     gimbalRenderer.init();
 
   // Select the default renderer and activate it.
@@ -828,6 +837,26 @@ function oneTimeInit() {
     }
   });
 
+  // Gimbal Follow mode button (ON by default; auto-disables when user manually orbits/zooms)
+  var btnGimbalFollow = select('#btn-gimbal-follow');
+  if (btnGimbalFollow) btnGimbalFollow.mousePressed(() => {
+    if (gimbalRenderer && gimbalRenderer.active) {
+      gimbalRenderer.setFollowEnabled(!gimbalRenderer.followEnabled);
+    }
+  });
+
+  // Gimbal Demo (fast) mode button (OFF by default; 1 hour every 10s so disk flips every 5s)
+  var btnGimbalDemo = select('#btn-gimbal-demo');
+  if (btnGimbalDemo) btnGimbalDemo.mousePressed(() => {
+    if (gimbalRenderer && gimbalRenderer.active) {
+      const nextDemo = !gimbalRenderer.demoEnabled;
+      gimbalRenderer.setDemoEnabled(nextDemo);
+      if (nextDemo) btnGimbalDemo.addClass('toggled-on');
+      else btnGimbalDemo.removeClass('toggled-on');
+      updateUrlHash();
+    }
+  });
+
 
   // Setup Modal Change Listeners
   var selHours = select('#select-shape-hours');
@@ -1191,6 +1220,14 @@ function parseUrlHash() {
     };
   }
 
+  // Gimbal state - store for later application
+  if (params.has('gimbalFollow') || params.has('gimbalDemo')) {
+    window._initialGimbalState = {
+      follow: params.get('gimbalFollow') !== '0', // Default true
+      demo: params.get('gimbalDemo') === '1'      // Default false
+    };
+  }
+
   // Helper to validate coordinate strings from URL
   function isValidCoord(val) {
     if (!val || val === "undefined" || val === "NaN") return false;
@@ -1524,6 +1561,21 @@ function applyInitialState() {
     delete window._initialMobiusState; // Clean up
   }
 
+  // Apply Gimbal state if specified in URL
+  if (window._initialGimbalState && typeof gimbalRenderer !== 'undefined') {
+    const gState = window._initialGimbalState;
+    if (gState.follow === false) {
+      gimbalRenderer._needsInitialFollowSnap = false;
+      gimbalRenderer.setFollowEnabled(false);
+    }
+    if (gState.demo === true) {
+      gimbalRenderer.setDemoEnabled(true);
+      const btnDemoEl = select('#btn-gimbal-demo');
+      if (btnDemoEl) btnDemoEl.addClass('toggled-on');
+    }
+    delete window._initialGimbalState;
+  }
+
 
 
   // Apply alternate location if specified
@@ -1574,7 +1626,8 @@ function updateUrlHash() {
     'timeStyle', 'shapeHours', 'shapeMinutes', 'shapeSeconds',
     'tickScheme', 'rotation', 'demo', 'showHours', 'dali', 'dayNight',
     'otherLat', 'otherLon', 'otherTz', 'otherCity',
-    'steampunkStyle', 'pov', 'stmpnkNumRadial', 'stmpnkTextures', 'stmpnkUseGears'
+    'steampunkStyle', 'pov', 'stmpnkNumRadial', 'stmpnkTextures', 'stmpnkUseGears',
+    'gimbalFollow', 'gimbalDemo'
   ];
   managedKeys.forEach(key => params.delete(key));
 
@@ -1773,6 +1826,16 @@ function updateUrlHash() {
   }
 
   // Steampunk-specific state (Moved above to keep clock-specific logic together)
+
+  // Gimbal-specific state (only write non-default settings when Gimbal is active)
+  if (typeof gimbalRenderer !== 'undefined' && activeRenderer === gimbalRenderer) {
+    if (!gimbalRenderer.followEnabled) {
+      params.set('gimbalFollow', '0');
+    }
+    if (gimbalRenderer.demoEnabled) {
+      params.set('gimbalDemo', '1');
+    }
+  }
 
   var hash = params.toString().replace(/=(&|$)/g, '$1');
   console.log("  📝 Generated hash (refined):", hash);
@@ -4402,6 +4465,8 @@ function setClockMode(mode) {
   select('#controls-dayspiral').addClass('hidden');
   select('#controls-mobius').addClass('hidden');
   select('#controls-steampunk').addClass('hidden');
+  const gimbalControls = select('#controls-gimbal');
+  if (gimbalControls) gimbalControls.addClass('hidden');
 
   // Remove active class from all selector options
   select('#opt-dayspiral').removeClass('active');
@@ -4479,6 +4544,18 @@ function setClockMode(mode) {
     }
   } else if (mode === 'gimbal') {
     activeRenderer = gimbalRenderer;
+    const gimbalControlsEl = select('#controls-gimbal');
+    if (gimbalControlsEl) gimbalControlsEl.removeClass('hidden');
+    const btnFollowEl = select('#btn-gimbal-follow');
+    if (btnFollowEl && gimbalRenderer) {
+      if (gimbalRenderer.followEnabled) btnFollowEl.addClass('toggled-on');
+      else btnFollowEl.removeClass('toggled-on');
+    }
+    const btnDemoEl = select('#btn-gimbal-demo');
+    if (btnDemoEl && gimbalRenderer) {
+      if (gimbalRenderer.demoEnabled) btnDemoEl.addClass('toggled-on');
+      else btnDemoEl.removeClass('toggled-on');
+    }
     const gimbalOpt = select('#opt-gimbal');
     if (gimbalOpt) gimbalOpt.addClass('active');
     var setupBtn = select('#btn-setup');
@@ -4595,9 +4672,9 @@ function updateAboutModalContent() {
 
     descText += "<strong>Controls:</strong> ";
     if (IsDesktop) {
-      descText += "Use mouse drag to orbit, mouse wheel to zoom, and right-drag to pan.";
+      descText += "Follow mode automatically orients the clock for easy reading. Use mouse drag to orbit, mouse wheel to zoom, or right-drag to pan (manual control turns Follow off).";
     } else {
-      descText += "Drag to orbit, pinch to zoom, and two-finger drag to pan.";
+      descText += "Follow mode automatically orients the clock for easy reading. Drag to orbit, pinch to zoom, or two-finger drag to pan (manual control turns Follow off).";
     }
   }
 
