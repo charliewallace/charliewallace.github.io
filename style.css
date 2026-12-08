@@ -249,6 +249,38 @@ body {
   color: var(--color-other) !important;
 }
 
+/* Compact vertical spacing in the 4-item lower-left Clock Selector */
+#clock-selector {
+  padding: 3px 7px;
+  gap: 2px;
+  margin-bottom: 0;
+}
+
+#clock-selector .selector-title {
+  line-height: 1.05;
+}
+
+#clock-selector .selector-options {
+  gap: 2.5px;
+}
+
+#clock-selector .selector-opt {
+  font-size: 0.75rem;
+  line-height: 1.15;
+  padding: 2px 7px;
+}
+
+#clock-selector .selector-opt:not(.active)::before {
+  font-size: 0.78rem;
+  margin-right: 5px;
+}
+
+#clock-selector .selector-opt.active {
+  font-size: 0.78rem;
+  line-height: 1.15;
+  padding: 1px 0;
+}
+
 
 .button-row-bottom-left {
   display: flex;
