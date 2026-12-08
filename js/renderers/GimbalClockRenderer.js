@@ -967,11 +967,14 @@ class GimbalClockRenderer {
 
   /**
    * Smoothly steers the camera in spherical coordinates to keep:
-   * 1. Upper surface of the horizontal 24-hour ring clearly visible (elevation ~33.5°-35.5°, which also
-   *    drops the front horizontal ring arc below the seconds disk & minute-pointer track),
-   * 2. Front clockwise surface of the vertical minute ring facing the viewer (|psi| <= 38°),
-   * 3. Whichever face of the seconds disk is tilted upward viewed at ~32°-41° (sweeping front-left to
-   *    front-right over each 30-minute half-cycle, with a smooth ~1.5s pan across at :00 and :30),
+   * 1. A comfortable, natural elevation: 27° normally, rising only to 39.5° as the minute pointer sweeps
+   *    across the bottom (:20..:42) — just above the 37° grazing line needed to see the lower edge and
+   *    numerals of the minute ring over the horizontal ring without looking steeply from above.
+   * 2. The red hour pointer (-X side of vertical ring) biased toward the front-left foreground
+   *    (psi in [-46°, +8°]), while gliding closer to front (-18°) around :35..:40 so 39.5° elevation
+   *    still clears the lower-left numerals cleanly.
+   * 3. Front clockwise surface of the vertical minute ring and whichever face of the seconds disk is
+   *    tilted toward the viewer open and readable (with smooth flips at :27.5 and :57.5).
    * 4. Stationary left/right support posts dodged when the camera passes near ±X.
    */
   _updateFollowCamera(continuousMin) {
@@ -982,11 +985,48 @@ class GimbalClockRenderer {
     }
     this._lastUpdateTimeMs = nowMs;
 
-    // 1. Desired relative angles (psi, targetElev) in the vertical minute ring's frame
-    const halfHourProgress = ((continuousMin % 30) + 30) % 30 / 30; // [0, 1)
-    const maxPsi = THREE.MathUtils.degToRad(38);
-    const psi = -maxPsi * Math.cos(Math.PI * halfHourProgress);
-    const targetElev = THREE.MathUtils.degToRad(33.5 + 2.0 * Math.sin(Math.PI * halfHourProgress));
+    const min60 = ((continuousMin % 60) + 60) % 60;
+
+    // 1a. Camera elevation: 27° baseline, rising smoothly to 39.5° across the bottom (:25..:40) —
+    //     just 2.5° above the 37° grazing threshold of the minute ring's lower outer edge.
+    const baseElev = 27.0;
+    const bottomElev = 39.5;
+    let elevDeg;
+    if (min60 >= 14.0 && min60 < 25.0) {
+      const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 14.0) / 11.0);
+      elevDeg = baseElev + (bottomElev - baseElev) * s;
+    } else if (min60 >= 25.0 && min60 < 40.0) {
+      elevDeg = bottomElev;
+    } else if (min60 >= 40.0 && min60 < 47.0) {
+      const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 40.0) / 7.0);
+      elevDeg = bottomElev - (bottomElev - baseElev) * s;
+    } else {
+      elevDeg = baseElev;
+    }
+    const targetElev = THREE.MathUtils.degToRad(elevDeg);
+
+    // 1b. Relative azimuth psi in vertical ring frame (biased front-left [-46°, +8°] to keep the
+    //     -90° red hour indicator near the front, easing to -18° across :35..:40 so 39.5° elevation
+    //     clears the lower-left numerals without needing a high overhead angle).
+    let psiDeg;
+    if (min60 >= 27.5 && min60 < 57.5) {
+      if (min60 < 38.0) {
+        const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 27.5) / 10.5);
+        psiDeg = -44.0 + 26.0 * s; // -44° -> -18°
+      } else {
+        const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 38.0) / 19.5);
+        psiDeg = -18.0 + 26.0 * s; // -18° -> +8° at :57.5
+      }
+    } else {
+      const u = min60 >= 57.5 ? (min60 - 57.5) : (min60 + 2.5); // [0, 30)
+      if (u <= 15.0) {
+        psiDeg = -46.0;
+      } else {
+        const s = 0.5 - 0.5 * Math.cos(Math.PI * (u - 15.0) / 15.0);
+        psiDeg = -46.0 + 54.0 * s; // -46° -> +8° at :27.5
+      }
+    }
+    const psi = THREE.MathUtils.degToRad(psiDeg);
 
     // 2. Convert to world azimuth and dodge stationary vertical support posts at ±X (±PI/2)
     const ringYaw = this.verticalRingGroup.rotation.y;
