@@ -1779,35 +1779,43 @@ class GimbalClockRenderer {
 
     const min60 = ((continuousMin % 60) + 60) % 60;
 
-    // 1a. Camera elevation: 27° baseline, rising smoothly to 39.5° across the bottom (:25..:40) —
-    //     just 2.5° above the 37° grazing threshold of the minute ring's lower outer edge.
+    // 1a. Camera elevation: 27° baseline, rising smoothly to 38.5° across the bottom (:24..:29) and
+    //     then adding a targeted lift to 46.0° across :32..:40.5 right after the :27.5 flip so the
+    //     lower-left minute numerals (35, 40) clear cleanly above the horizontal hour ring (including
+    //     Mech mode's wider nested horizontal rings).
     const baseElev = 27.0;
-    const bottomElev = 39.5;
+    const bottomElev = 38.5;
+    const lowerLeftElev = 46.0;
     let elevDeg;
-    if (min60 >= 14.0 && min60 < 25.0) {
-      const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 14.0) / 11.0);
+    if (min60 >= 13.0 && min60 < 24.0) {
+      const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 13.0) / 11.0);
       elevDeg = baseElev + (bottomElev - baseElev) * s;
-    } else if (min60 >= 25.0 && min60 < 40.0) {
+    } else if (min60 >= 24.0 && min60 < 29.0) {
       elevDeg = bottomElev;
-    } else if (min60 >= 40.0 && min60 < 47.0) {
-      const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 40.0) / 7.0);
-      elevDeg = bottomElev - (bottomElev - baseElev) * s;
+    } else if (min60 >= 29.0 && min60 < 34.5) {
+      const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 29.0) / 5.5);
+      elevDeg = bottomElev + (lowerLeftElev - bottomElev) * s;
+    } else if (min60 >= 34.5 && min60 < 40.5) {
+      elevDeg = lowerLeftElev;
+    } else if (min60 >= 40.5 && min60 < 47.5) {
+      const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 40.5) / 7.0);
+      elevDeg = lowerLeftElev - (lowerLeftElev - baseElev) * s;
     } else {
       elevDeg = baseElev;
     }
     const targetElev = THREE.MathUtils.degToRad(elevDeg);
 
     // 1b. Relative azimuth psi in vertical ring frame (biased front-left [-46°, +8°] to keep the
-    //     -90° red hour indicator near the front, easing to -18° across :35..:40 so 39.5° elevation
-    //     clears the lower-left numerals without needing a high overhead angle).
+    //     -90° red hour indicator near the front, easing to -16° across :35..:40 so the 46° lift
+    //     clears the lower-left numerals cleanly in both Classic and Mech modes).
     let psiDeg;
     if (min60 >= 27.5 && min60 < 57.5) {
-      if (min60 < 38.0) {
-        const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 27.5) / 10.5);
-        psiDeg = -44.0 + 26.0 * s; // -44° -> -18°
+      if (min60 < 37.0) {
+        const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 27.5) / 9.5);
+        psiDeg = -44.0 + 28.0 * s; // -44° -> -16°
       } else {
-        const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 38.0) / 19.5);
-        psiDeg = -18.0 + 26.0 * s; // -18° -> +8° at :57.5
+        const s = 0.5 - 0.5 * Math.cos(Math.PI * (min60 - 37.0) / 20.5);
+        psiDeg = -16.0 + 24.0 * s; // -16° -> +8° at :57.5
       }
     } else {
       const u = min60 >= 57.5 ? (min60 - 57.5) : (min60 + 2.5); // [0, 30)
