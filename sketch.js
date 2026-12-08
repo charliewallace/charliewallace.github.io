@@ -420,12 +420,8 @@ function oneTimeInit() {
     spiroClockRenderer.init();
 
     gimbalRenderer = new GimbalClockRenderer('gimbal-container', {
-      onFollowChange: (isEnabled) => {
-        const btnFollow = select('#btn-gimbal-follow');
-        if (btnFollow) {
-          if (isEnabled) btnFollow.addClass('toggled-on');
-          else btnFollow.removeClass('toggled-on');
-        }
+      onFollowChange: () => {
+        syncGimbalControlsUI();
         updateUrlHash();
       }
     });
@@ -837,7 +833,7 @@ function oneTimeInit() {
     }
   });
 
-  // Gimbal Follow mode button (ON by default; auto-disables when user manually orbits/zooms)
+  // Gimbal mode buttons (Follow ON by default; Demo & Mech OFF by default)
   var btnGimbalFollow = select('#btn-gimbal-follow');
   if (btnGimbalFollow) btnGimbalFollow.mousePressed(() => {
     if (gimbalRenderer && gimbalRenderer.active) {
@@ -845,26 +841,20 @@ function oneTimeInit() {
     }
   });
 
-  // Gimbal Demo (fast) mode button (OFF by default; 1 hour every 10s so disk flips every 5s)
   var btnGimbalDemo = select('#btn-gimbal-demo');
   if (btnGimbalDemo) btnGimbalDemo.mousePressed(() => {
     if (gimbalRenderer && gimbalRenderer.active) {
-      const nextDemo = !gimbalRenderer.demoEnabled;
-      gimbalRenderer.setDemoEnabled(nextDemo);
-      if (nextDemo) btnGimbalDemo.addClass('toggled-on');
-      else btnGimbalDemo.removeClass('toggled-on');
+      gimbalRenderer.setDemoEnabled(!gimbalRenderer.demoEnabled);
+      syncGimbalControlsUI();
       updateUrlHash();
     }
   });
 
-  // Gimbal Mech mode button (OFF by default; shows nested carrier ring, bearings, motor & drive roller)
   var btnGimbalMech = select('#btn-gimbal-mech');
   if (btnGimbalMech) btnGimbalMech.mousePressed(() => {
     if (gimbalRenderer && gimbalRenderer.active) {
-      const nextMech = !gimbalRenderer.mechEnabled;
-      gimbalRenderer.setMechEnabled(nextMech);
-      if (nextMech) btnGimbalMech.addClass('toggled-on');
-      else btnGimbalMech.removeClass('toggled-on');
+      gimbalRenderer.setMechEnabled(!gimbalRenderer.mechEnabled);
+      syncGimbalControlsUI();
       updateUrlHash();
     }
   });
@@ -1583,14 +1573,11 @@ function applyInitialState() {
     }
     if (gState.demo === true) {
       gimbalRenderer.setDemoEnabled(true);
-      const btnDemoEl = select('#btn-gimbal-demo');
-      if (btnDemoEl) btnDemoEl.addClass('toggled-on');
     }
     if (gState.mech === true) {
       gimbalRenderer.setMechEnabled(true);
-      const btnMechEl = select('#btn-gimbal-mech');
-      if (btnMechEl) btnMechEl.addClass('toggled-on');
     }
+    syncGimbalControlsUI();
     delete window._initialGimbalState;
   }
 
@@ -4472,6 +4459,25 @@ function draw() {
   activeRenderer.update(timeKeeper, locManager, DaySpiralShowMode);
 }
 
+/**
+ * Syncs the toggled-on highlight of the Gimbal Clock buttons (Follow, Demo, Mech) with renderer state.
+ */
+function syncGimbalControlsUI() {
+  if (typeof gimbalRenderer === 'undefined' || !gimbalRenderer) return;
+  const pairs = [
+    ['#btn-gimbal-follow', gimbalRenderer.followEnabled],
+    ['#btn-gimbal-demo', gimbalRenderer.demoEnabled],
+    ['#btn-gimbal-mech', gimbalRenderer.mechEnabled]
+  ];
+  for (let i = 0; i < pairs.length; i++) {
+    const btn = select(pairs[i][0]);
+    if (btn) {
+      if (pairs[i][1]) btn.addClass('toggled-on');
+      else btn.removeClass('toggled-on');
+    }
+  }
+}
+
 function setClockMode(mode) {
   if ((mode === 'dayspiral' && activeRenderer === daySpiralRenderer) ||
     (mode === 'mobius' && activeRenderer === mobiusRenderer) ||
@@ -4567,21 +4573,7 @@ function setClockMode(mode) {
     activeRenderer = gimbalRenderer;
     const gimbalControlsEl = select('#controls-gimbal');
     if (gimbalControlsEl) gimbalControlsEl.removeClass('hidden');
-    const btnFollowEl = select('#btn-gimbal-follow');
-    if (btnFollowEl && gimbalRenderer) {
-      if (gimbalRenderer.followEnabled) btnFollowEl.addClass('toggled-on');
-      else btnFollowEl.removeClass('toggled-on');
-    }
-    const btnDemoEl = select('#btn-gimbal-demo');
-    if (btnDemoEl && gimbalRenderer) {
-      if (gimbalRenderer.demoEnabled) btnDemoEl.addClass('toggled-on');
-      else btnDemoEl.removeClass('toggled-on');
-    }
-    const btnMechEl = select('#btn-gimbal-mech');
-    if (btnMechEl && gimbalRenderer) {
-      if (gimbalRenderer.mechEnabled) btnMechEl.addClass('toggled-on');
-      else btnMechEl.removeClass('toggled-on');
-    }
+    syncGimbalControlsUI();
     const gimbalOpt = select('#opt-gimbal');
     if (gimbalOpt) gimbalOpt.addClass('active');
     var setupBtn = select('#btn-setup');
@@ -4694,7 +4686,8 @@ function updateAboutModalContent() {
       "The stationary outer horizontal ring shows 24 hours using 12-hour numerals repeated twice (black for AM, red for PM). " +
       "The vertical inner ring rotates around its vertical axis once per day, with a red indicator pointing to the current hour. " +
       "The inner disk stays perpendicular to the vertical ring and rotates once per hour to point its red marker to the minutes, " +
-      "while displaying ticking seconds clockwise on both faces.<br><br>";
+      "while displaying ticking seconds clockwise on both faces. " +
+      "Enable <strong>Mech</strong> to reveal nested carrier rings, bearings, motors, and drive rollers, or <strong>Demo</strong> to speed up motion.<br><br>";
 
     descText += "<strong>Controls:</strong> ";
     if (IsDesktop) {

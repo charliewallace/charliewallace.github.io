@@ -14,6 +14,14 @@
  *   minute scale. Both faces carry conventional clockwise seconds dials (60 at the red marker,
  *   5..55 clockwise) and separate ticking second hands that each rotate clockwise when viewed
  *   straight-on (rotating in opposite directions in 3D space).
+ *
+ * Modes:
+ * - Follow (ON by default): smoothly orbits the camera in spherical coordinates to keep the top of
+ *   the horizontal hour ring, the clockwise front face of the vertical minute ring, both red pointers,
+ *   and the upward-tilting face of the seconds disk clearly readable. Auto-disables on manual drag/zoom.
+ * - Demo (OFF by default): advances 1 simulated hour every 10 real seconds (5s per 30-min disk flip).
+ * - Mech (OFF by default): elaborates both gimbal axes with nested rotating carrier rings, flanged
+ *   support bearings, support double-rollers, drive motors, and no-slip traction rollers.
  */
 
 class GimbalClockRenderer {
@@ -83,6 +91,7 @@ class GimbalClockRenderer {
     this.targetY = -22;
     this.baseCameraDistance = 760;
     this.userInteracted = false;
+    this._fallbackTarget = new THREE.Vector3(0, this.targetY, 0);
 
     // Follow mode (ON by default; turns off automatically if user manually orbits/zooms)
     this.followEnabled = options.followEnabled !== undefined ? options.followEnabled : true;
@@ -246,6 +255,11 @@ class GimbalClockRenderer {
         color: 0xc8ced6,
         roughness: 0.36,
         metalness: 0.28
+      }),
+      metalCarrier: new THREE.MeshStandardMaterial({
+        color: 0xbac2cd,
+        roughness: 0.34,
+        metalness: 0.36
       }),
       metalDarkTrim: new THREE.MeshStandardMaterial({
         color: 0x9aa3ae,
@@ -445,14 +459,7 @@ class GimbalClockRenderer {
 
     // Matching top dial surface with exact geometric circular cutout
     const topFaceGeo = new THREE.ShapeGeometry(ringShape, 96);
-    const pos = topFaceGeo.attributes.position;
-    const uv = topFaceGeo.attributes.uv;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      uv.setXY(i, (x / outerR + 1) / 2, (y / outerR + 1) / 2);
-    }
-    uv.needsUpdate = true;
+    this._applyPlanarUVs(topFaceGeo, outerR);
 
     const topDialTex = this._createHourRingTexture(innerR, outerR, true);
     const topDialMat = new THREE.MeshStandardMaterial({
@@ -523,26 +530,16 @@ class GimbalClockRenderer {
     // Spinning Horizontal Drive Roller inside the circular cutout, touching R_CARRIER_OUT (185.0)
     this.mechDriveRollerPivot = new THREE.Group();
     motorUnit.add(this.mechDriveRollerPivot);
-
-    const rollerH = 8.0; // y = -4..+4
-    // Outer high-friction dark traction tire
-    const tireGeo = new THREE.CylinderGeometry(this.R_DRIVE_ROLLER, this.R_DRIVE_ROLLER, rollerH, 36);
-    const tire = new THREE.Mesh(tireGeo, this.materials.rollerTire);
-    tire.castShadow = true;
-    this.mechDriveRollerPivot.add(tire);
-
-    // Inner brass wheel core slightly taller by 0.2 so it stands out sharply inside the tire
-    const coreGeo = new THREE.CylinderGeometry(this.R_DRIVE_ROLLER - 1.6, this.R_DRIVE_ROLLER - 1.6, rollerH + 0.3, 32);
-    const core = new THREE.Mesh(coreGeo, this.materials.brassAccent);
-    this.mechDriveRollerPivot.add(core);
-
-    // 4 machined dark spoke bars across the top & bottom of the brass roller so rotation is unmistakable
-    const spokeBarGeo = new THREE.BoxGeometry((this.R_DRIVE_ROLLER - 2.2) * 2, rollerH + 0.6, 1.4);
-    for (let k = 0; k < 2; k++) {
-      const bar = new THREE.Mesh(spokeBarGeo, this.materials.motorHousing);
-      bar.rotation.y = (k * Math.PI) / 2;
-      this.mechDriveRollerPivot.add(bar);
-    }
+    this._addSpokedRollerWheel(this.mechDriveRollerPivot, {
+      radius: this.R_DRIVE_ROLLER,
+      thickness: 8.0,
+      tireInset: 1.6,
+      coreMat: this.materials.brassAccent,
+      axis: 'y',
+      spokeCount: 2,
+      spokeWidth: 1.4,
+      castShadow: true
+    });
 
     // 3. Five Flanged Support/Guide Bearings around the perimeter (60° spacing, skipping 17.5h motor slot)
     this.mechBearingRollerPivots = [];
@@ -616,12 +613,7 @@ class GimbalClockRenderer {
       128
     );
     carrierGeo.rotateX(-Math.PI / 2);
-    const carrierMat = new THREE.MeshStandardMaterial({
-      color: 0xb7bfca,
-      roughness: 0.34,
-      metalness: 0.36
-    });
-    const carrierMesh = new THREE.Mesh(carrierGeo, carrierMat);
+    const carrierMesh = new THREE.Mesh(carrierGeo, this.materials.metalCarrier);
     carrierMesh.castShadow = true;
     carrierMesh.receiveShadow = true;
     group.add(carrierMesh);
@@ -736,30 +728,7 @@ class GimbalClockRenderer {
     });
 
     // Continuous front (+Z) & back (-Z) minute dial faces (no cutouts)
-    const frontMinTex = this._createMinuteRingTexture(false, rIn, rOut);
-    const frontMinMat = new THREE.MeshStandardMaterial({
-      map: frontMinTex,
-      roughness: 0.42,
-      metalness: 0.14
-    });
-    const frontFaceGeo = this._createPlanarRingGeometry(rIn, rOut, 128);
-    const frontFace = new THREE.Mesh(frontFaceGeo, frontMinMat);
-    frontFace.position.z = halfT + 0.15;
-    frontFace.receiveShadow = true;
-    outerGroup.add(frontFace);
-
-    const backMinTex = this._createMinuteRingTexture(true, rIn, rOut);
-    const backMinMat = new THREE.MeshStandardMaterial({
-      map: backMinTex,
-      roughness: 0.42,
-      metalness: 0.14
-    });
-    const backFaceGeo = this._createPlanarRingGeometry(rIn, rOut, 128);
-    const backFace = new THREE.Mesh(backFaceGeo, backMinMat);
-    backFace.rotation.y = Math.PI;
-    backFace.position.z = -halfT - 0.15;
-    backFace.receiveShadow = true;
-    outerGroup.add(backFace);
+    this._addDoubleSidedMinuteDialFaces(outerGroup, rIn, rOut);
 
     // --- Embedded Large Thin Drive Roller (at 16.5 min, just below +X / 15-min midline) ---
     const driveBeta = (this.MIN_DRIVE_ROLLER_MIN_POS / 60) * Math.PI * 2;
@@ -774,41 +743,25 @@ class GimbalClockRenderer {
     largePin.position.set(largeX, largeY, 0);
     outerGroup.add(largePin);
 
-    // Spinning large thin drive roller (z in [-1.25, +1.25], pressing against central raised track R = 134.0)
+    // Spinning large thin drive roller (z in [-1.25, +1.25], pressing against central raised track R = 134.3)
     this.mechMinLargeDrivePivot = new THREE.Group();
     this.mechMinLargeDrivePivot.position.set(largeX, largeY, 0);
     outerGroup.add(this.mechMinLargeDrivePivot);
-
-    const largeThick = 2.5;
-    const largeTireGeo = new THREE.CylinderGeometry(this.R_MIN_DRIVE_ROLLER, this.R_MIN_DRIVE_ROLLER, largeThick, 48);
-    largeTireGeo.rotateX(Math.PI / 2);
-    const largeTire = new THREE.Mesh(largeTireGeo, this.materials.rollerTire);
-    this.mechMinLargeDrivePivot.add(largeTire);
-
-    const largeCoreGeo = new THREE.CylinderGeometry(this.R_MIN_DRIVE_ROLLER - 1.5, this.R_MIN_DRIVE_ROLLER - 1.5, largeThick + 0.2, 40);
-    largeCoreGeo.rotateX(Math.PI / 2);
-    const largeCore = new THREE.Mesh(largeCoreGeo, this.materials.brassAccent);
-    this.mechMinLargeDrivePivot.add(largeCore);
-
-    const largeSpokeGeo = new THREE.BoxGeometry((this.R_MIN_DRIVE_ROLLER - 2.0) * 2, 1.4, largeThick + 0.4);
-    for (let k = 0; k < 2; k++) {
-      const sp = new THREE.Mesh(largeSpokeGeo, this.materials.motorHousing);
-      sp.rotation.z = (k * Math.PI) / 2;
-      this.mechMinLargeDrivePivot.add(sp);
-    }
+    this._addSpokedRollerWheel(this.mechMinLargeDrivePivot, {
+      radius: this.R_MIN_DRIVE_ROLLER,
+      thickness: 2.5,
+      tireInset: 1.5,
+      coreMat: this.materials.brassAccent,
+      axis: 'z',
+      spokeCount: 2,
+      spokeWidth: 1.4
+    });
 
     // --- Three Embedded Support Double-Rollers (at 2.5m, 32.5m, 47.5m) ---
     this.mechMinSupportPivots = [];
     const supPinGeo = new THREE.CylinderGeometry(1.8, 1.8, pinLength, 20);
     supPinGeo.rotateX(Math.PI / 2);
-
-    const dblWheelThick = 1.45;
-    const dblWheelZ = 3.0; // Centered inside the z in [1.5, 4.5] and [-4.5, -1.5] grooves with clear floor margin!
-    const supTireGeo = new THREE.CylinderGeometry(this.R_MIN_SUPPORT_ROLLER, this.R_MIN_SUPPORT_ROLLER, dblWheelThick, 40);
-    supTireGeo.rotateX(Math.PI / 2);
-    const supCoreGeo = new THREE.CylinderGeometry(this.R_MIN_SUPPORT_ROLLER - 1.2, this.R_MIN_SUPPORT_ROLLER - 1.2, dblWheelThick + 0.12, 36);
-    supCoreGeo.rotateX(Math.PI / 2);
-    const supSlotGeo = new THREE.BoxGeometry((this.R_MIN_SUPPORT_ROLLER - 1.4) * 2, 1.0, dblWheelThick + 0.22);
+    const dblWheelZ = 3.0; // Centered over the open stepped recesses at z in [1.5, 5.4] and [-5.4, -1.5]
 
     this.MIN_SUPPORT_MIN_POSITIONS.forEach((mPos) => {
       const b = (mPos / 60) * Math.PI * 2;
@@ -826,17 +779,16 @@ class GimbalClockRenderer {
       outerGroup.add(sPivot);
 
       [-dblWheelZ, dblWheelZ].forEach((wz) => {
-        const wTire = new THREE.Mesh(supTireGeo, this.materials.rollerTire);
-        wTire.position.z = wz;
-        sPivot.add(wTire);
-
-        const wCore = new THREE.Mesh(supCoreGeo, this.materials.steelShaft);
-        wCore.position.z = wz;
-        sPivot.add(wCore);
-
-        const wSlot = new THREE.Mesh(supSlotGeo, this.materials.motorHousing);
-        wSlot.position.z = wz;
-        sPivot.add(wSlot);
+        this._addSpokedRollerWheel(sPivot, {
+          radius: this.R_MIN_SUPPORT_ROLLER,
+          thickness: 1.45,
+          tireInset: 1.2,
+          coreMat: this.materials.steelShaft,
+          axis: 'z',
+          spokeCount: 1,
+          spokeWidth: 1.0,
+          zOffset: wz
+        });
       });
 
       this.mechMinSupportPivots.push(sPivot);
@@ -895,25 +847,15 @@ class GimbalClockRenderer {
     // Small drive roller pressing directly against the outer edge of the large thin drive roller at z = 0
     this.mechMinSmallPinionPivot = new THREE.Group();
     secMotorUnit.add(this.mechMinSmallPinionPivot);
-
-    const rSmall = this._mechSmallPinionRadius;
-    const smallThick = 2.8;
-    const smallTireGeo = new THREE.CylinderGeometry(rSmall, rSmall, smallThick, 28);
-    smallTireGeo.rotateX(Math.PI / 2);
-    const smallTire = new THREE.Mesh(smallTireGeo, this.materials.rollerTire);
-    this.mechMinSmallPinionPivot.add(smallTire);
-
-    const smallCoreGeo = new THREE.CylinderGeometry(rSmall - 1.1, rSmall - 1.1, smallThick + 0.2, 24);
-    smallCoreGeo.rotateX(Math.PI / 2);
-    const smallCore = new THREE.Mesh(smallCoreGeo, this.materials.brassAccent);
-    this.mechMinSmallPinionPivot.add(smallCore);
-
-    const smallBarGeo = new THREE.BoxGeometry((rSmall - 1.3) * 2, 1.0, smallThick + 0.4);
-    for (let k = 0; k < 2; k++) {
-      const sb = new THREE.Mesh(smallBarGeo, this.materials.motorHousing);
-      sb.rotation.z = (k * Math.PI) / 2;
-      this.mechMinSmallPinionPivot.add(sb);
-    }
+    this._addSpokedRollerWheel(this.mechMinSmallPinionPivot, {
+      radius: this._mechSmallPinionRadius,
+      thickness: 2.8,
+      tireInset: 1.1,
+      coreMat: this.materials.brassAccent,
+      axis: 'z',
+      spokeCount: 2,
+      spokeWidth: 1.0
+    });
 
     // --- PART B: Thinner Grooved Inner Rotating Minutes Ring + Forked Red Pointer (in innerDiskPivot) ---
     const innerGroup = new THREE.Group();
@@ -925,17 +867,14 @@ class GimbalClockRenderer {
     const rRaised = this.R_MECH_INNER_RAISED;    // 134.3
     const innerT = this.T_MECH_INNER_MIN;        // 10.8 (z in [-5.4, +5.4])
 
-    const innerRingMat = new THREE.MeshStandardMaterial({
-      color: 0xbac2cd,
-      roughness: 0.34,
-      metalness: 0.36
-    });
-
     // Core annulus body from R = 122.0 out to open recessed step floor R = 132.4 across full thickness [-5.4, +5.4].
     // Passing [faceMat, sideWallMat] colors the recessed step floor a completely uniform medium gray with
     // zero overlapping geometry.
     const coreAnnulusGeo = this._createExtrudedAnnulus(rGroove, rInnerIn, innerT, 256);
-    const coreAnnulus = new THREE.Mesh(coreAnnulusGeo, [innerRingMat, this.materials.metalDarkTrim]);
+    const coreAnnulus = new THREE.Mesh(
+      coreAnnulusGeo,
+      [this.materials.metalCarrier, this.materials.metalDarkTrim]
+    );
     coreAnnulus.castShadow = true;
     coreAnnulus.receiveShadow = true;
     innerGroup.add(coreAnnulus);
@@ -970,10 +909,10 @@ class GimbalClockRenderer {
     innerGroup.add(northCollar);
 
     // Forked Front/Back Red Minute Pointer at +Y:
-    // Wraps cleanly over the front (z in [+5.45, +8.3]) and back (z in [-8.3, -5.45]) faces of the inner
+    // Wraps cleanly over the front (z in [+5.65, +8.25]) and back (z in [-8.25, -5.65]) faces of the inner
     // minutes ring and points to R = 137.0 (over the inner ticks of the outer minutes ring R = 135.8 while
-    // clearing inside the R >= 137.6 projecting roller pins AND leaving z in [-5.4, +5.4] 100% open for all 4 rollers!).
-    const forkBaseGeo = new THREE.BoxGeometry(10.0, 4.5, 16.6); // Inside R <= 124.2 (well inside R = 131 groove)
+    // clearing inside the R >= 139.05 projecting roller pins AND leaving z in [-5.4, +5.4] open for all 4 rollers).
+    const forkBaseGeo = new THREE.BoxGeometry(10.0, 4.5, 16.6); // Inside R <= 124.5 (well inside R = 132.4 step)
     const forkBase = new THREE.Mesh(forkBaseGeo, this.materials.redIndicator);
     forkBase.position.set(0, rInnerIn + 0.2, 0);
     innerGroup.add(forkBase);
@@ -1044,33 +983,7 @@ class GimbalClockRenderer {
     vRingBody.receiveShadow = true;
     this.classicMinuteRingGroup.add(vRingBody);
 
-    // Front face (+Z): 0 at top, 5..55 clockwise
-    const frontMinTex = this._createMinuteRingTexture(false, this.R_MIN_IN, this.R_MIN_OUT);
-    const frontMinMat = new THREE.MeshStandardMaterial({
-      map: frontMinTex,
-      roughness: 0.42,
-      metalness: 0.14
-    });
-    const frontFaceGeo = this._createPlanarRingGeometry(this.R_MIN_IN, this.R_MIN_OUT, 128);
-    const frontFace = new THREE.Mesh(frontFaceGeo, frontMinMat);
-    frontFace.position.z = this.T_MIN / 2 + 0.15;
-    frontFace.receiveShadow = true;
-    this.classicMinuteRingGroup.add(frontFace);
-
-    // Back face (-Z): matching numbers directly opposite the front face
-    // (reads cleanly left-to-right, running CCW around the back so the minute pointer matches)
-    const backMinTex = this._createMinuteRingTexture(true, this.R_MIN_IN, this.R_MIN_OUT);
-    const backMinMat = new THREE.MeshStandardMaterial({
-      map: backMinTex,
-      roughness: 0.42,
-      metalness: 0.14
-    });
-    const backFaceGeo = this._createPlanarRingGeometry(this.R_MIN_IN, this.R_MIN_OUT, 128);
-    const backFace = new THREE.Mesh(backFaceGeo, backMinMat);
-    backFace.rotation.y = Math.PI;
-    backFace.position.z = -this.T_MIN / 2 - 0.15;
-    backFace.receiveShadow = true;
-    this.classicMinuteRingGroup.add(backFace);
+    this._addDoubleSidedMinuteDialFaces(this.classicMinuteRingGroup, this.R_MIN_IN, this.R_MIN_OUT);
 
     // --- Red Hour Indicator on ONE side (-X outer edge of vertical ring, Classic mode) ---
     const hourIndicator = this._createHourIndicatorMesh();
@@ -1307,30 +1220,114 @@ class GimbalClockRenderer {
     return shape;
   }
 
-  _createPlanarRingGeometry(innerR, outerR, segments = 128) {
-    const geo = new THREE.RingGeometry(innerR, outerR, segments, 1);
+  /**
+   * Attaches front (+Z, clockwise) and back (-Z, directly opposite numerals) minute dial faces
+   * onto a vertical minute-ring group.
+   */
+  _addDoubleSidedMinuteDialFaces(targetGroup, innerR, outerR) {
+    const halfT = this.T_MIN / 2;
+
+    const frontFace = new THREE.Mesh(
+      this._createPlanarRingGeometry(innerR, outerR, 128),
+      new THREE.MeshStandardMaterial({
+        map: this._createMinuteRingTexture(false, innerR, outerR),
+        roughness: 0.42,
+        metalness: 0.14
+      })
+    );
+    frontFace.position.z = halfT + 0.15;
+    frontFace.receiveShadow = true;
+    targetGroup.add(frontFace);
+
+    const backFace = new THREE.Mesh(
+      this._createPlanarRingGeometry(innerR, outerR, 128),
+      new THREE.MeshStandardMaterial({
+        map: this._createMinuteRingTexture(true, innerR, outerR),
+        roughness: 0.42,
+        metalness: 0.14
+      })
+    );
+    backFace.rotation.y = Math.PI;
+    backFace.position.z = -halfT - 0.15;
+    backFace.receiveShadow = true;
+    targetGroup.add(backFace);
+  }
+
+  /**
+   * Builds a traction-rimmed roller wheel (dark outer tire + metallic core + machined spoke bars)
+   * aligned with either the local Y axis or local Z axis.
+   */
+  _addSpokedRollerWheel(targetGroup, {
+    radius,
+    thickness,
+    tireInset = 1.4,
+    coreMat = this.materials.brassAccent,
+    axis = 'z',
+    spokeCount = 2,
+    spokeWidth = 1.2,
+    zOffset = 0,
+    castShadow = false
+  }) {
+    const radialSegs = radius > 12 ? 44 : 32;
+    const tireGeo = new THREE.CylinderGeometry(radius, radius, thickness, radialSegs);
+    const coreGeo = new THREE.CylinderGeometry(
+      radius - tireInset,
+      radius - tireInset,
+      thickness + 0.2,
+      radialSegs - 4
+    );
+
+    const barSpan = Math.max(1, (radius - tireInset - 0.3) * 2);
+    let spokeGeo;
+    if (axis === 'z') {
+      tireGeo.rotateX(Math.PI / 2);
+      coreGeo.rotateX(Math.PI / 2);
+      spokeGeo = new THREE.BoxGeometry(barSpan, spokeWidth, thickness + 0.35);
+    } else {
+      spokeGeo = new THREE.BoxGeometry(barSpan, thickness + 0.45, spokeWidth);
+    }
+
+    const tire = new THREE.Mesh(tireGeo, this.materials.rollerTire);
+    tire.position.z = zOffset;
+    tire.castShadow = castShadow;
+    targetGroup.add(tire);
+
+    const core = new THREE.Mesh(coreGeo, coreMat);
+    core.position.z = zOffset;
+    targetGroup.add(core);
+
+    for (let k = 0; k < spokeCount; k++) {
+      const bar = new THREE.Mesh(spokeGeo, this.materials.motorHousing);
+      bar.position.z = zOffset;
+      if (axis === 'z') {
+        bar.rotation.z = (k * Math.PI) / 2;
+      } else {
+        bar.rotation.y = (k * Math.PI) / 2;
+      }
+      targetGroup.add(bar);
+    }
+  }
+
+  _applyPlanarUVs(geo, outerRadius) {
     const pos = geo.attributes.position;
     const uv = geo.attributes.uv;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
-      uv.setXY(i, (x / outerR + 1) / 2, (y / outerR + 1) / 2);
+      uv.setXY(i, (x / outerRadius + 1) / 2, (y / outerRadius + 1) / 2);
     }
     uv.needsUpdate = true;
     return geo;
   }
 
+  _createPlanarRingGeometry(innerR, outerR, segments = 128) {
+    const geo = new THREE.RingGeometry(innerR, outerR, segments, 1);
+    return this._applyPlanarUVs(geo, outerR);
+  }
+
   _createPlanarCircleGeometry(radius, segments = 96) {
     const geo = new THREE.CircleGeometry(radius, segments);
-    const pos = geo.attributes.position;
-    const uv = geo.attributes.uv;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      uv.setXY(i, (x / radius + 1) / 2, (y / radius + 1) / 2);
-    }
-    uv.needsUpdate = true;
-    return geo;
+    return this._applyPlanarUVs(geo, radius);
   }
 
   // =========================================================================
@@ -1856,7 +1853,7 @@ class GimbalClockRenderer {
 
     const curTarget = this.controls
       ? this.controls.target
-      : new THREE.Vector3(0, this.targetY, 0);
+      : this._fallbackTarget;
 
     if (snap) {
       curTarget.set(0, this.targetY, 0);
