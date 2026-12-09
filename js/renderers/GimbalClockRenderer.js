@@ -36,17 +36,21 @@ class GimbalClockRenderer {
     this.R_HOUR_IN = 178;
     this.H_HOUR = 16;
 
-    // Mech mode nested horizontal ring & drive dimensions
+    // Mech mode nested horizontal ring & drive dimensions:
+    // Inner hours ring has a single wide lower recess (bottom 2/3 of thickness) and an upper raised rim
+    // (top 1/3 of thickness, future gear), supported from below by 5 horizontal-axle flanged wheels.
     this.R_CARRIER_IN = 170;
-    this.R_CARRIER_OUT = 185;
+    this.R_CARRIER_RECESS = 183.0; // Lower 2/3 recessed outer radius
+    this.R_CARRIER_OUT = 186.0;    // Upper 1/3 raised rim outer radius (future gear)
     this.H_CARRIER = 14;
-    this.R_MECH_HOUR_IN = 192;
-    this.R_MECH_HOUR_OUT = 229;
-    this.R_MOTOR = 195.5;
-    this.R_DRIVE_ROLLER = this.R_MOTOR - this.R_CARRIER_OUT; // 10.5 — touches carrier outer edge
+    this.R_MECH_HOUR_IN = 192.5;
+    this.R_MECH_HOUR_OUT = 229.5;
+    this.R_MOTOR = 196.5;
+    this.R_DRIVE_ROLLER = this.R_MOTOR - this.R_CARRIER_OUT; // 10.5 — touches upper raised rim
     this.R_MOTOR_CUTOUT = 12.8;
     this.MOTOR_HOUR_POS = 17.5; // Front-left near the 18h left support post (between 5 and 6 PM)
-    this.R_GUIDE_BEARING = 3.3;
+    this.R_HOUR_SUPPORT_BARREL = 5.2; // Underside load-bearing wheel barrel radius
+    this.R_HOUR_SUPPORT_FLANGE = 9.8; // Outer flange radius extending partway up into lower recess
 
     this.R_MIN_OUT = 168;
     this.R_MIN_IN = 132;
@@ -64,11 +68,12 @@ class GimbalClockRenderer {
     this.R_MIN_DRIVE_CENTER = 152.2;
     this.R_MIN_DRIVE_ROLLER = this.R_MIN_DRIVE_CENTER - this.R_MECH_INNER_RAISED; // 17.9 (diam 35.8 > 32.2 width)
 
-    // Small motor under +X side of inner hours ring (diameter < 15, axis along local Z)
-    this.SEC_MOTOR_X = 173.2;
-    this.SEC_MOTOR_Y = -16.5;
-    this.R_SEC_MOTOR_BODY = 5.8; // Diameter 11.6 (< 15 width of inner hours ring), length ~13.5
-    this.L_SEC_MOTOR_BODY = 13.5;
+    // Small motor under +X side of inner hours ring (diameter < 15, axis along local Z,
+    // tucked within R < 177.9 so it clears inside the R >= 178.6 underside support wheels over 360°)
+    this.SEC_MOTOR_X = 172.0;
+    this.SEC_MOTOR_Y = -16.0;
+    this.R_SEC_MOTOR_BODY = 5.2; // Diameter 10.4 (< 15 width of inner hours ring)
+    this.L_SEC_MOTOR_BODY = 12.0;
 
     // Three embedded support double-rollers (diameter <= half of drive roller), tangent to R_GROOVE
     this.R_MIN_SUPPORT_ROLLER = 8.4; // Diam 16.8 (< half of 35.8), tangent to R_GROOVE = 132.4
@@ -521,18 +526,22 @@ class GimbalClockRenderer {
 
     // Vertical motor shaft projecting upward into the circular cutout (recessed below y = +8 so red pointer clears)
     const shaftBottomY = -this.H_HOUR / 2 - 2;
-    const shaftTopY = 6.2;
+    const shaftTopY = 7.3;
     const shaftGeo = new THREE.CylinderGeometry(2.0, 2.0, shaftTopY - shaftBottomY, 20);
     const shaft = new THREE.Mesh(shaftGeo, this.materials.steelShaft);
     shaft.position.y = (shaftTopY + shaftBottomY) / 2;
     motorUnit.add(shaft);
 
-    // Spinning Horizontal Drive Roller inside the circular cutout, touching R_CARRIER_OUT (185.0)
+    // Spinning Horizontal Drive Roller inside the circular cutout, aligned vertically with the top 1/3
+    // raised rim (y in [+2.33, +7.0], center y = +4.67) of the inner rotating hours ring!
+    const raisedH = this.H_CARRIER / 3;
+    const raisedCenterY = this.H_CARRIER / 2 - raisedH / 2; // +4.67
     this.mechDriveRollerPivot = new THREE.Group();
+    this.mechDriveRollerPivot.position.y = raisedCenterY;
     motorUnit.add(this.mechDriveRollerPivot);
     this._addSpokedRollerWheel(this.mechDriveRollerPivot, {
       radius: this.R_DRIVE_ROLLER,
-      thickness: 8.0,
+      thickness: raisedH - 0.25,
       tireInset: 1.6,
       coreMat: this.materials.brassAccent,
       axis: 'y',
@@ -541,56 +550,89 @@ class GimbalClockRenderer {
       castShadow: true
     });
 
-    // 3. Five Flanged Support/Guide Bearings around the perimeter (60° spacing, skipping 17.5h motor slot)
+    // 3. Five Horizontal-Axle Flanged "Railroad" Support Wheels underneath the inner hours ring
+    //    (60° spacing, skipping 17.5h motor slot):
+    //    - Main barrel rolls underneath y = -7.0 (carrying downward gravity directly from below),
+    //    - Outer flange extends partway up into the 2/3-height lower recess (R = 183.0) to center the ring radially!
     this.mechBearingRollerPivots = [];
     const bearingHours = [1.5, 5.5, 9.5, 13.5, 21.5];
-    const rBearingPos = this.R_CARRIER_OUT + this.R_GUIDE_BEARING; // 188.3 (centered inside 185..192 gap)
+    const rRecess = this.R_CARRIER_RECESS; // 183.0
+    const barrelR = this.R_HOUR_SUPPORT_BARREL; // 5.2
+    const flangeR = this.R_HOUR_SUPPORT_FLANGE; // 9.8
+    const ringBottomY = -this.H_CARRIER / 2;    // -7.0
+    const axleY = ringBottomY - barrelR;        // -12.2 (top of barrel touches y = -7.0!)
+    const barrelWidth = 4.35;                   // Spans x_local in [-4.4, -0.05] -> R = 178.60..182.95
+    const flangeThick = 1.3;                    // Spans x_local in [+0.04, +1.34] -> R = 183.04..184.34
 
     bearingHours.forEach((bh) => {
       const bAlpha = (bh / 24) * Math.PI * 2;
-      const bx = rBearingPos * Math.sin(bAlpha);
-      const bz = -rBearingPos * Math.cos(bAlpha);
+      const bx = rRecess * Math.sin(bAlpha);
+      const bz = -rRecess * Math.cos(bAlpha);
 
       const bUnit = new THREE.Group();
       bUnit.position.set(bx, 0, bz);
       const bOutAngle = Math.atan2(bz, bx);
-      bUnit.rotation.y = -bOutAngle; // +X points radially outward under the stationary ring
+      bUnit.rotation.y = -bOutAngle; // +X_local points radially outward, -X_local radially inward
       group.add(bUnit);
 
-      // Small underside L-bracket anchored under the stationary outer ring
-      const bBracketGeo = new THREE.BoxGeometry(15, 2.4, 8.5);
-      const bBracket = new THREE.Mesh(bBracketGeo, this.materials.metalDarkTrim);
-      bBracket.position.set(6.5, -this.H_HOUR / 2 - 1.2, 0);
-      bUnit.add(bBracket);
+      // Sturdy underside hanger bracket bolted under the stationary outer ring (x_local >= +9.5 is under R >= 192.5)
+      const topPlateGeo = new THREE.BoxGeometry(16.0, 2.4, 10.0);
+      const topPlate = new THREE.Mesh(topPlateGeo, this.materials.metalDarkTrim);
+      topPlate.position.set(17.5, -this.H_HOUR / 2 - 1.2, 0); // x_local in [9.5, 25.5]
+      bUnit.add(topPlate);
 
-      // Vertical steel bearing pin (y = -9.2..+5.8, recessed below y = +8 so red pointer bridge clears)
-      const bPinGeo = new THREE.CylinderGeometry(1.1, 1.1, 15.0, 16);
-      const bPin = new THREE.Mesh(bPinGeo, this.materials.steelShaft);
-      bPin.position.y = -1.7;
-      bUnit.add(bPin);
+      const dropArmGeo = new THREE.BoxGeometry(14.5, 6.4, 7.6);
+      const dropArm = new THREE.Mesh(dropArmGeo, this.materials.metalDarkTrim);
+      dropArm.position.set(11.5, -12.0, 0); // Reaches inward to x_local = +4.25 at axle height y = -12.2
+      dropArm.castShadow = true;
+      bUnit.add(dropArm);
 
-      // Spinning flanged bearing roller
+      // Cantilevered horizontal radial steel axle (along X_local at y = -12.2, stopping at x_local = -4.35 so R >= 178.65)
+      const axleLen = 11.0; // x_local in [-4.35, +6.65]
+      const axleGeo = new THREE.CylinderGeometry(1.3, 1.3, axleLen, 16);
+      axleGeo.rotateZ(Math.PI / 2);
+      const axle = new THREE.Mesh(axleGeo, this.materials.steelShaft);
+      axle.position.set(-4.35 + axleLen / 2, axleY, 0);
+      bUnit.add(axle);
+
+      // Spinning horizontal-axle flanged wheel pivot (rotates around X_local)
       const bPivot = new THREE.Group();
+      bPivot.position.set(0, axleY, 0);
       bUnit.add(bPivot);
 
-      // Main cylindrical steel bearing barrel rolling against R_CARRIER_OUT
-      const barrelGeo = new THREE.CylinderGeometry(this.R_GUIDE_BEARING, this.R_GUIDE_BEARING, 11.2, 24);
-      const barrel = new THREE.Mesh(barrelGeo, this.materials.steelShaft);
-      barrel.position.y = -0.9; // y = -6.5..+4.7
-      bPivot.add(barrel);
+      // Load-bearing barrel rolling underneath y = -7.0 (x_local center = -2.225)
+      this._addSpokedRollerWheel(bPivot, {
+        radius: barrelR,
+        thickness: barrelWidth,
+        tireInset: 1.0,
+        coreMat: this.materials.steelShaft,
+        axis: 'x',
+        spokeCount: 2,
+        spokeWidth: 0.95,
+        offset: -0.05 - barrelWidth / 2
+      });
 
-      // Wider lower brass support flange (r = 5.0 at y = -7.9..-6.6) physically cradling the bottom edge
-      // of the inner rotating carrier ring (which sits at y = -7..+7) so it cannot drop through!
-      const flangeGeo = new THREE.CylinderGeometry(5.0, 4.8, 1.3, 24);
-      const flange = new THREE.Mesh(flangeGeo, this.materials.brassAccent);
-      flange.position.y = -7.25;
-      bPivot.add(flange);
+      // Outer vertical brass/dark-rimmed flange extending partway (+4.6 units, up to y = -2.4)
+      // into the y in [-7.0, +2.33] lower recess of the inner hours ring
+      const flangeTireGeo = new THREE.CylinderGeometry(flangeR, flangeR, flangeThick, 36);
+      flangeTireGeo.rotateZ(Math.PI / 2);
+      const flangeTire = new THREE.Mesh(flangeTireGeo, this.materials.rollerTire);
+      flangeTire.position.x = 0.04 + flangeThick / 2;
+      bPivot.add(flangeTire);
 
-      // Cross-slot indicator on top of bearing roller so rolling motion is visible up close
-      const slotGeo = new THREE.BoxGeometry(this.R_GUIDE_BEARING * 1.75, 0.5, 0.9);
-      const slot = new THREE.Mesh(slotGeo, this.materials.motorHousing);
-      slot.position.y = 4.8;
-      bPivot.add(slot);
+      const flangeCoreGeo = new THREE.CylinderGeometry(flangeR - 1.1, flangeR - 1.1, flangeThick + 0.14, 32);
+      flangeCoreGeo.rotateZ(Math.PI / 2);
+      const flangeCore = new THREE.Mesh(flangeCoreGeo, this.materials.brassAccent);
+      flangeCore.position.x = 0.04 + flangeThick / 2;
+      bPivot.add(flangeCore);
+
+      const flangeBarGeo = new THREE.BoxGeometry(flangeThick + 0.26, (flangeR - 1.4) * 2, 1.0);
+      for (let k = 0; k < 2; k++) {
+        const fBar = new THREE.Mesh(flangeBarGeo, this.materials.motorHousing);
+        fBar.position.x = 0.04 + flangeThick / 2;
+        fBar.rotation.x = (k * Math.PI) / 2;
+        bPivot.add(fBar);
+      }
 
       this.mechBearingRollerPivots.push(bPivot);
     });
@@ -605,29 +647,49 @@ class GimbalClockRenderer {
     this.mechCarrierGroup = group;
     this.verticalRingGroup.add(group);
 
-    // 1. Inner rotating horizontal carrier ring (R = 170..185, height = 14 -> y = -7..+7)
-    const carrierGeo = this._createExtrudedAnnulus(
-      this.R_CARRIER_OUT,
+    // 1. Inner rotating horizontal carrier ring (y in [-7, +7]):
+    //    - Full-height core body out to R_CARRIER_RECESS (183.0), giving a single 2/3-height lower recess
+    //      (y in [-7.0, +2.33]) with a uniform medium-gray recessed wall and a smooth bottom raceway,
+    //    - Upper 1/3 raised brass rim (y in [+2.33, +7.0], R out to R_CARRIER_OUT = 186.0, future gear!).
+    const carrierCoreGeo = this._createExtrudedAnnulus(
+      this.R_CARRIER_RECESS,
       this.R_CARRIER_IN,
       this.H_CARRIER,
-      128
+      256
     );
-    carrierGeo.rotateX(-Math.PI / 2);
-    const carrierMesh = new THREE.Mesh(carrierGeo, this.materials.metalCarrier);
-    carrierMesh.castShadow = true;
-    carrierMesh.receiveShadow = true;
-    group.add(carrierMesh);
+    carrierCoreGeo.rotateX(-Math.PI / 2);
+    const carrierCoreMesh = new THREE.Mesh(
+      carrierCoreGeo,
+      [this.materials.metalCarrier, this.materials.metalDarkTrim]
+    );
+    carrierCoreMesh.castShadow = true;
+    carrierCoreMesh.receiveShadow = true;
+    group.add(carrierCoreMesh);
 
-    // 12 small recessed brass rivets/screws around the top & bottom of the carrier ring
-    // so its rotation along with the vertical minute ring is immediately obvious to the eye
-    const rivetGeo = new THREE.CylinderGeometry(1.5, 1.5, this.H_CARRIER + 0.5, 14);
-    const rMid = (this.R_CARRIER_IN + this.R_CARRIER_OUT) * 0.5;
+    const raisedRimH = this.H_CARRIER / 3; // 4.67 (top 1/3; lower recess is 9.33 = 2x as wide!)
+    const raisedRimGeo = this._createExtrudedAnnulus(
+      this.R_CARRIER_OUT,
+      this.R_CARRIER_RECESS - 0.3,
+      raisedRimH,
+      256
+    );
+    raisedRimGeo.rotateX(-Math.PI / 2);
+    const raisedRimMesh = new THREE.Mesh(raisedRimGeo, this.materials.brassAccent);
+    raisedRimMesh.position.y = this.H_CARRIER / 2 - raisedRimH / 2; // y in [+2.33, +7.0]
+    raisedRimMesh.castShadow = true;
+    group.add(raisedRimMesh);
+
+    // 10 small brass rivets on the TOP face only (keeping the y = -7.0 bottom raceway completely smooth
+    // for the 5 underside load-bearing support wheels!)
+    const rivetH = 2.4;
+    const rivetGeo = new THREE.CylinderGeometry(1.5, 1.5, rivetH, 14);
+    const rMid = (this.R_CARRIER_IN + this.R_CARRIER_RECESS) * 0.5;
     for (let i = 0; i < 12; i++) {
       // Skip i = 3 (+X) and i = 9 (-X) where the structural mounting brackets sit
       if (i === 3 || i === 9) continue;
       const a = (i / 12) * Math.PI * 2;
       const rivet = new THREE.Mesh(rivetGeo, this.materials.brassAccent);
-      rivet.position.set(rMid * Math.sin(a), 0, -rMid * Math.cos(a));
+      rivet.position.set(rMid * Math.sin(a), this.H_CARRIER / 2 - rivetH / 2 + 0.25, -rMid * Math.cos(a));
       group.add(rivet);
     }
 
@@ -827,13 +889,14 @@ class GimbalClockRenderer {
     secCollar.position.z = -2.1;
     secMotorUnit.add(secCollar);
 
-    // Underside mounting saddle bolting the motor cylinder upward to y = -7.0 (underside of inner hours ring)
+    // Underside mounting saddle bolting the motor cylinder upward to y = -7.0 (underside of inner hours ring,
+    // kept within R < 177.9 so it clears inside the R >= 178.6 underside support wheels)
     const mountTopY = -this.H_CARRIER / 2; // -7.0 in verticalRingGroup
     const mountBotY = motorY + this.R_SEC_MOTOR_BODY - 0.5;
     const mountH = mountTopY - mountBotY;
-    const mountGeo = new THREE.BoxGeometry(10.5, mountH, this.L_SEC_MOTOR_BODY - 1.5);
+    const mountGeo = new THREE.BoxGeometry(8.4, mountH, this.L_SEC_MOTOR_BODY - 1.5);
     const mountMesh = new THREE.Mesh(mountGeo, this.materials.metalDarkTrim);
-    mountMesh.position.set(1.2, (mountTopY - motorY) - mountH / 2, bodyCenterZ);
+    mountMesh.position.set(0.5, (mountTopY - motorY) - mountH / 2, bodyCenterZ);
     mountMesh.castShadow = true;
     secMotorUnit.add(mountMesh);
 
@@ -1255,7 +1318,7 @@ class GimbalClockRenderer {
 
   /**
    * Builds a traction-rimmed roller wheel (dark outer tire + metallic core + machined spoke bars)
-   * aligned with either the local Y axis or local Z axis.
+   * aligned with the local X, Y, or Z axis.
    */
   _addSpokedRollerWheel(targetGroup, {
     radius,
@@ -1266,8 +1329,10 @@ class GimbalClockRenderer {
     spokeCount = 2,
     spokeWidth = 1.2,
     zOffset = 0,
+    offset = undefined,
     castShadow = false
   }) {
+    const posOffset = offset !== undefined ? offset : zOffset;
     const radialSegs = radius > 12 ? 44 : 32;
     const tireGeo = new THREE.CylinderGeometry(radius, radius, thickness, radialSegs);
     const coreGeo = new THREE.CylinderGeometry(
@@ -1283,24 +1348,36 @@ class GimbalClockRenderer {
       tireGeo.rotateX(Math.PI / 2);
       coreGeo.rotateX(Math.PI / 2);
       spokeGeo = new THREE.BoxGeometry(barSpan, spokeWidth, thickness + 0.35);
+    } else if (axis === 'x') {
+      tireGeo.rotateZ(Math.PI / 2);
+      coreGeo.rotateZ(Math.PI / 2);
+      spokeGeo = new THREE.BoxGeometry(thickness + 0.35, barSpan, spokeWidth);
     } else {
       spokeGeo = new THREE.BoxGeometry(barSpan, thickness + 0.45, spokeWidth);
     }
 
+    const applyOffset = (mesh) => {
+      if (axis === 'x') mesh.position.x = posOffset;
+      else if (axis === 'y') mesh.position.y = posOffset;
+      else mesh.position.z = posOffset;
+    };
+
     const tire = new THREE.Mesh(tireGeo, this.materials.rollerTire);
-    tire.position.z = zOffset;
+    applyOffset(tire);
     tire.castShadow = castShadow;
     targetGroup.add(tire);
 
     const core = new THREE.Mesh(coreGeo, coreMat);
-    core.position.z = zOffset;
+    applyOffset(core);
     targetGroup.add(core);
 
     for (let k = 0; k < spokeCount; k++) {
       const bar = new THREE.Mesh(spokeGeo, this.materials.motorHousing);
-      bar.position.z = zOffset;
+      applyOffset(bar);
       if (axis === 'z') {
         bar.rotation.z = (k * Math.PI) / 2;
+      } else if (axis === 'x') {
+        bar.rotation.x = (k * Math.PI) / 2;
       } else {
         bar.rotation.y = (k * Math.PI) / 2;
       }
@@ -1942,15 +2019,16 @@ class GimbalClockRenderer {
     const ringYaw = -hourAlpha - Math.PI / 2;
     this.verticalRingGroup.rotation.y = ringYaw;
 
-    // 1b. In Mech mode, spin the external drive roller and 5 guide bearing rollers without slip
-    //     against the outer edge (R_CARRIER_OUT) of the rotating inner carrier ring!
+    // 1b. In Mech mode, spin the external top-rim drive roller (around Y) and the 5 underside
+    //     horizontal-axle flanged support wheels (around local X) without slip!
     if (this.mechEnabled) {
       if (this.mechDriveRollerPivot) {
         this.mechDriveRollerPivot.rotation.y = -(this.R_CARRIER_OUT / this.R_DRIVE_ROLLER) * ringYaw;
       }
-      const bearingRatio = -(this.R_CARRIER_OUT / this.R_GUIDE_BEARING);
+      const contactR = this.R_CARRIER_RECESS - 2.2;
+      const wheelRatio = -(contactR / this.R_HOUR_SUPPORT_BARREL);
       for (let i = 0; i < this.mechBearingRollerPivots.length; i++) {
-        this.mechBearingRollerPivots[i].rotation.y = bearingRatio * ringYaw;
+        this.mechBearingRollerPivots[i].rotation.x = wheelRatio * ringYaw;
       }
     }
 
