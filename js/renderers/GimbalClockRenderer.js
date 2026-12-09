@@ -20,7 +20,7 @@
  *   the horizontal hour ring, the clockwise front face of the vertical minute ring, both red pointers,
  *   and the upward-tilting face of the seconds disk clearly readable. Auto-disables on manual drag/zoom.
  * - Demo (OFF by default): advances 1 simulated hour every 10 real seconds (5s per 30-min disk flip).
- * - Mech (OFF by default): elaborates both gimbal axes with nested rotating carrier rings, smooth
+ * - Gears (OFF by default): elaborates both gimbal axes with nested rotating carrier rings, smooth
  *   flanged/double support rollers, drive motors, and angular trapezoidal spur gears.
  */
 
@@ -41,7 +41,7 @@ class GimbalClockRenderer {
     this.GEAR_ADDENDUM = 0.78 * this.GEAR_MODULE; // 1.3104
     this.GEAR_DEDENDUM = 0.98 * this.GEAR_MODULE; // 1.6464
 
-    // Mech mode nested horizontal hours ring & 2-gear drive dimensions:
+    // Gears mode nested horizontal hours ring & 2-gear drive dimensions:
     // Inner hours ring has a single wide lower recess (bottom 2/3 of thickness) for smooth support wheels
     // and an upper 1/3 raised brass spur gear (223 teeth) meshing with a 12-tooth horizontal motor gear.
     this.N_HOUR_RING_TEETH = 223;
@@ -52,8 +52,8 @@ class GimbalClockRenderer {
     this.R_CARRIER_RECESS = 184.4; // Lower 2/3 recessed outer radius (root 185.67 sits +1.27 proud)
     this.R_CARRIER_OUT = this.R_HOUR_RING_PITCH + this.GEAR_ADDENDUM; // 188.63 gear tip radius
     this.H_CARRIER = 14;
-    this.R_MECH_HOUR_IN = 193.5;
-    this.R_MECH_HOUR_OUT = 230.5;
+    this.R_GEARS_HOUR_IN = 193.5;
+    this.R_GEARS_HOUR_OUT = 230.5;
     this.R_MOTOR = this.R_HOUR_RING_PITCH + this.R_HOUR_DRIVE_PITCH; // 197.40 exact center distance
     this.R_DRIVE_ROLLER = this.R_HOUR_DRIVE_PITCH;
     this.R_MOTOR_CUTOUT = 13.0; // Clears drive gear tip radius (11.39) by 1.61 units
@@ -65,7 +65,7 @@ class GimbalClockRenderer {
     this.R_MIN_IN = 132;
     this.T_MIN = 14;
 
-    // Mech mode nested vertical minute rings & 3-gear seconds-disk drive dimensions:
+    // Gears mode nested vertical minute rings & 3-gear seconds-disk drive dimensions:
     // Gear A: 160-tooth brass ring gear on central raised band of inner minutes ring
     // Gear B: 21-tooth thin intermediate steel gear embedded inside outer minutes ring
     // Gear C: 9-tooth steel pinion gear on underside +X motor shaft
@@ -76,11 +76,11 @@ class GimbalClockRenderer {
     this.R_MIN_MID_PITCH = 0.5 * this.GEAR_MODULE * this.N_MIN_MID_TEETH;       // 17.64
     this.R_MIN_PINION_PITCH = 0.5 * this.GEAR_MODULE * this.N_MIN_PINION_TEETH; // 7.56
 
-    this.R_MECH_OUTER_MIN_IN = 136.8; // Clears 135.71 inner ring gear tips by 1.09 units
-    this.R_MECH_INNER_MIN_IN = 122.0; // Meets R_DISK (122)
-    this.R_MECH_INNER_GROOVE = 132.0; // Smooth open recessed step floor on front & back (root 132.75 sits +0.75 proud)
-    this.R_MECH_INNER_RAISED = this.R_MIN_RING_PITCH;
-    this.T_MECH_INNER_MIN = 10.8;     // z in [-5.4, +5.4]
+    this.R_GEARS_OUTER_MIN_IN = 136.8; // Clears 135.71 inner ring gear tips by 1.09 units
+    this.R_GEARS_INNER_MIN_IN = 122.0; // Meets R_DISK (122)
+    this.R_GEARS_INNER_GROOVE = 132.0; // Smooth open recessed step floor on front & back (root 132.75 sits +0.75 proud)
+    this.R_GEARS_INNER_RAISED = this.R_MIN_RING_PITCH;
+    this.T_GEARS_INNER_MIN = 10.8;     // z in [-5.4, +5.4]
 
     // Embedded large thin intermediate gear (Gear B, diameter 37.9 > 31.2 outer minute ring width)
     this.MIN_DRIVE_ROLLER_MIN_POS = 16.95; // Just below 15-min (+X) midline, cleanly between 15 and 20
@@ -102,15 +102,15 @@ class GimbalClockRenderer {
 
     // Three smooth embedded support double-rollers (diameter 16.8 < half of intermediate gear), tangent to R_GROOVE
     this.R_MIN_SUPPORT_ROLLER = 8.4;
-    this.R_MIN_SUPPORT_CENTER = this.R_MECH_INNER_GROOVE + this.R_MIN_SUPPORT_ROLLER + 0.05; // 140.45
+    this.R_MIN_SUPPORT_CENTER = this.R_GEARS_INNER_GROOVE + this.R_MIN_SUPPORT_ROLLER + 0.05; // 140.45
     this.MIN_SUPPORT_MIN_POSITIONS = [2.5, 32.5, 47.5];
 
     this.R_DISK = 122;
     this.T_DISK = 8;
 
     this.POST_OFFSET = 20;
-    this.POST_X = this.R_HOUR_OUT + this.POST_OFFSET;           // 235 (Classic)
-    this.POST_X_MECH = this.R_MECH_HOUR_OUT + this.POST_OFFSET; // 249 (Mech)
+    this.POST_X = this.R_HOUR_OUT + this.POST_OFFSET;             // 235 (Classic)
+    this.POST_X_GEARS = this.R_GEARS_HOUR_OUT + this.POST_OFFSET; // 250.5 (Gears)
     this.POST_RADIUS = 7.5;
     this.BASE_TOP_Y = -196;
     this.BASE_HEIGHT = 28;
@@ -137,11 +137,11 @@ class GimbalClockRenderer {
     this._demoStartHour24 = 0;
     this._lastRealHour24 = 0;
 
-    // Mech mode: OFF by default. Elaborates the clock with nested rotating carrier ring,
-    // support bearings, vertical drive motor, circular cutout, and drive roller.
-    this.mechEnabled = options.mechEnabled !== undefined ? options.mechEnabled : false;
+    // Gears mode: OFF by default. Elaborates the clock with nested rotating carrier rings,
+    // support rollers, drive motors, circular cutout, and meshing spur gears.
+    this.gearsEnabled = options.gearsEnabled !== undefined ? options.gearsEnabled : false;
 
-    // Mode-switched mesh groups & animated roller references
+    // Mode-switched mesh groups & animated gear/roller references
     this.postAssemblies = []; // { group, side }
     this.classicHourGroup = null;
     this.classicHourIndicator = null;
@@ -150,18 +150,18 @@ class GimbalClockRenderer {
     this.classicMinuteIndicator = null;
     this.classicDiskPin = null;
 
-    this.mechStatHourGroup = null;
-    this.mechCarrierGroup = null;
-    this.mechOuterMinuteGroup = null;
-    this.mechInnerMinuteGroup = null;
-    this.mechDriveRollerPivot = null;
-    this.mechBearingRollerPivots = [];
-    this.mechMinLargeDrivePivot = null;
-    this.mechMinSmallPinionPivot = null;
-    this.mechMinSupportPivots = [];
-    this._mechHourMotorPhi12 = 0;
-    this._mechMinPhiAB = 0;
-    this._mechMinPhiBC = 0;
+    this.gearsStatHourGroup = null;
+    this.gearsCarrierGroup = null;
+    this.gearsOuterMinuteGroup = null;
+    this.gearsInnerMinuteGroup = null;
+    this.gearsDriveGearPivot = null;
+    this.gearsBearingRollerPivots = [];
+    this.gearsMinLargeDrivePivot = null;
+    this.gearsMinSmallPinionPivot = null;
+    this.gearsMinSupportPivots = [];
+    this._gearsHourMotorPhi12 = 0;
+    this._gearsMinPhiAB = 0;
+    this._gearsMinPhiBC = 0;
 
     // Three.js objects
     this.container = null;
@@ -353,11 +353,11 @@ class GimbalClockRenderer {
 
     this._buildStandAndBase();
     this._buildHorizontalHourRing();
-    this._buildMechStationaryHourAssembly();
+    this._buildGearsStationaryHourAssembly();
     this._buildVerticalMinuteRingAndDisk();
-    this._buildMechRotatingCarrierAssembly();
-    this._buildMechMinutesAndSecondsDriveAssembly();
-    this._applyMechVisibility();
+    this._buildGearsRotatingCarrierAssembly();
+    this._buildGearsMinutesAndSecondsDriveAssembly();
+    this._applyGearsVisibility();
   }
 
   // =========================================================================
@@ -376,7 +376,7 @@ class GimbalClockRenderer {
     standGroup.add(baseMesh);
 
     // Two vertical cylindrical posts on left (-X) and right (+X), each in its own sub-group
-    // so X shifts cleanly between Classic (R_HOUR_OUT + 20) and Mech (R_MECH_HOUR_OUT + 20).
+    // so X shifts cleanly between Classic (R_HOUR_OUT + 20) and Gears (R_GEARS_HOUR_OUT + 20).
     const postTopY = 18;
     const postHeight = postTopY - this.BASE_TOP_Y;
     const postCenterY = (postTopY + this.BASE_TOP_Y) / 2;
@@ -462,15 +462,15 @@ class GimbalClockRenderer {
   }
 
   // =========================================================================
-  // 2B. MECH MODE STATIONARY OUTER HOUR RING + MOTOR + CUTOUT + BEARINGS
+  // 2B. GEARS MODE STATIONARY OUTER HOUR RING + MOTOR + CUTOUT + BEARINGS
   // =========================================================================
-  _buildMechStationaryHourAssembly() {
+  _buildGearsStationaryHourAssembly() {
     const group = new THREE.Group();
-    this.mechStatHourGroup = group;
+    this.gearsStatHourGroup = group;
     this.clockRoot.add(group);
 
-    const outerR = this.R_MECH_HOUR_OUT;
-    const innerR = this.R_MECH_HOUR_IN;
+    const outerR = this.R_GEARS_HOUR_OUT;
+    const innerR = this.R_GEARS_HOUR_IN;
     const motorAlpha = (this.MOTOR_HOUR_POS / 24) * Math.PI * 2;
 
     // 1. Stationary outer 24-hour ring WITH circular motor cutout in its inner edge
@@ -519,7 +519,7 @@ class GimbalClockRenderer {
     // Orient local +X radially outward from clock center so mounting bracket points under the stationary ring
     const radialOutAngle = Math.atan2(motorZ, motorX); // standard XZ angle from +X
     motorUnit.rotation.y = -radialOutAngle;
-    this._mechHourMotorPhi12 = Math.atan2(-motorZ, motorX); // Polar angle in (X, -Z) gear plane
+    this._gearsHourMotorPhi12 = Math.atan2(-motorZ, motorX); // Polar angle in (X, -Z) gear plane
     group.add(motorUnit);
 
     // Main cylindrical motor body (vertical axis, hanging below bottom edge y = -8 of stationary ring)
@@ -569,10 +569,10 @@ class GimbalClockRenderer {
     // top 1/3 raised 223-tooth brass gear rim (y in [+2.33, +7.0], center y = +4.67) of the inner hours ring!
     const raisedH = this.H_CARRIER / 3;
     const raisedCenterY = this.H_CARRIER / 2 - raisedH / 2; // +4.67
-    this.mechDriveRollerPivot = new THREE.Group();
-    this.mechDriveRollerPivot.position.y = raisedCenterY;
-    motorUnit.add(this.mechDriveRollerPivot);
-    this._addMeshingDriveGearWheel(this.mechDriveRollerPivot, {
+    this.gearsDriveGearPivot = new THREE.Group();
+    this.gearsDriveGearPivot.position.y = raisedCenterY;
+    motorUnit.add(this.gearsDriveGearPivot);
+    this._addMeshingDriveGearWheel(this.gearsDriveGearPivot, {
       numTeeth: this.N_HOUR_DRIVE_TEETH,
       thickness: raisedH - 0.25,
       boreRadius: 2.0,
@@ -587,7 +587,7 @@ class GimbalClockRenderer {
     //    (60° spacing, skipping 17.5h motor slot):
     //    - Main barrel rolls underneath y = -7.0 (carrying downward gravity directly from below),
     //    - Outer flange extends partway up into the 2/3-height lower recess (R = 184.4) to center the ring radially!
-    this.mechBearingRollerPivots = [];
+    this.gearsBearingRollerPivots = [];
     const bearingHours = [1.5, 5.5, 9.5, 13.5, 21.5];
     const rRecess = this.R_CARRIER_RECESS; // 184.4
     const barrelR = this.R_HOUR_SUPPORT_BARREL; // 5.2
@@ -667,17 +667,17 @@ class GimbalClockRenderer {
         bPivot.add(fBar);
       }
 
-      this.mechBearingRollerPivots.push(bPivot);
+      this.gearsBearingRollerPivots.push(bPivot);
     });
   }
 
   // =========================================================================
-  // 3B. MECH MODE INNER ROTATING HORIZONTAL CARRIER RING (ATTACHED TO MINUTE RING)
+  // 3B. GEARS MODE INNER ROTATING HORIZONTAL CARRIER RING (ATTACHED TO MINUTE RING)
   // =========================================================================
-  _buildMechRotatingCarrierAssembly() {
+  _buildGearsRotatingCarrierAssembly() {
     // Child of verticalRingGroup so it rotates around world Y in exact lockstep with the minute ring!
     const group = new THREE.Group();
-    this.mechCarrierGroup = group;
+    this.gearsCarrierGroup = group;
     this.verticalRingGroup.add(group);
 
     // 1. Inner rotating horizontal carrier ring (y in [-7, +7]):
@@ -752,10 +752,10 @@ class GimbalClockRenderer {
     anchor.castShadow = true;
     bridgeGroup.add(anchor);
 
-    // Upper cantilevered red pointer arm (y = +8.6..+11.4) spanning from -167 out to sharp tip at -198.5
-    const baseX = -this.R_MIN_OUT + 1;       // -167
-    const shoulderX = -this.R_MECH_HOUR_IN;  // -192
-    const tipX = -this.R_MECH_HOUR_IN - 6.5; // -198.5 (over inner ticks of outer stationary hour ring)
+    // Upper cantilevered red pointer arm (y = +8.6..+11.4) spanning from -167 out to sharp tip at -200
+    const baseX = -this.R_MIN_OUT + 1;        // -167
+    const shoulderX = -this.R_GEARS_HOUR_IN;  // -193.5
+    const tipX = -this.R_GEARS_HOUR_IN - 6.5; // -200.0 (over inner ticks of outer stationary hour ring)
 
     const ptrShape = new THREE.Shape();
     ptrShape.moveTo(baseX, -6.2);
@@ -783,16 +783,16 @@ class GimbalClockRenderer {
   }
 
   // =========================================================================
-  // 3C. MECH MODE OUTER MINUTES RING (EMBEDDED ROLLERS + PINS), MOTOR & INNER MINUTES RING
+  // 3C. GEARS MODE OUTER MINUTES RING (INTERMEDIATE GEAR + ROLLERS + PINS), MOTOR & INNER MINUTES RING
   // =========================================================================
-  _buildMechMinutesAndSecondsDriveAssembly() {
-    // --- PART A: Slotted Outer Minutes Ring + Embedded Rollers + Underside Motor (in verticalRingGroup) ---
+  _buildGearsMinutesAndSecondsDriveAssembly() {
+    // --- PART A: Slotted Outer Minutes Ring + Intermediate Gear + Rollers + Underside Motor (in verticalRingGroup) ---
     const outerGroup = new THREE.Group();
-    this.mechOuterMinuteGroup = outerGroup;
+    this.gearsOuterMinuteGroup = outerGroup;
     this.verticalRingGroup.add(outerGroup);
 
     const rOut = this.R_MIN_OUT;            // 168.0
-    const rIn = this.R_MECH_OUTER_MIN_IN;   // 135.8
+    const rIn = this.R_GEARS_OUTER_MIN_IN;  // 136.8
     const halfT = this.T_MIN / 2;           // 7.0
     const slotHalfT = 4.25;                 // Internal roller slot spans z in [-4.25, +4.25]
     const plateDepth = halfT - slotHalfT;   // 2.75 front and back solid face plates (no cutouts)
@@ -830,7 +830,7 @@ class GimbalClockRenderer {
     const driveBeta = (this.MIN_DRIVE_ROLLER_MIN_POS / 60) * Math.PI * 2;
     const largeX = this.R_MIN_DRIVE_CENTER * Math.sin(driveBeta);
     const largeY = this.R_MIN_DRIVE_CENTER * Math.cos(driveBeta);
-    this._mechMinPhiAB = Math.atan2(largeY, largeX);
+    this._gearsMinPhiAB = Math.atan2(largeY, largeX);
 
     // Contrasting dark-gray axle pin projecting slightly proud of both front & back surfaces (z = ±7.45)
     const pinLength = this.T_MIN + 0.9; // 14.9 -> ±7.45 (proud of ±7.15 dial surfaces)
@@ -841,10 +841,10 @@ class GimbalClockRenderer {
     outerGroup.add(largePin);
 
     // Spinning 21-tooth intermediate gear (z in [-1.25, +1.25], meshing with 160-tooth inner ring gear)
-    this.mechMinLargeDrivePivot = new THREE.Group();
-    this.mechMinLargeDrivePivot.position.set(largeX, largeY, 0);
-    outerGroup.add(this.mechMinLargeDrivePivot);
-    this._addMeshingDriveGearWheel(this.mechMinLargeDrivePivot, {
+    this.gearsMinLargeDrivePivot = new THREE.Group();
+    this.gearsMinLargeDrivePivot.position.set(largeX, largeY, 0);
+    outerGroup.add(this.gearsMinLargeDrivePivot);
+    this._addMeshingDriveGearWheel(this.gearsMinLargeDrivePivot, {
       numTeeth: this.N_MIN_MID_TEETH,
       thickness: 2.5,
       boreRadius: 2.5,
@@ -856,7 +856,7 @@ class GimbalClockRenderer {
     });
 
     // --- Three Embedded Support Double-Rollers (at 2.5m, 32.5m, 47.5m) ---
-    this.mechMinSupportPivots = [];
+    this.gearsMinSupportPivots = [];
     const supPinGeo = new THREE.CylinderGeometry(1.8, 1.8, pinLength, 20);
     supPinGeo.rotateX(Math.PI / 2);
     const dblWheelZ = 3.0; // Centered over the open stepped recesses at z in [1.5, 5.4] and [-5.4, -1.5]
@@ -889,14 +889,14 @@ class GimbalClockRenderer {
         });
       });
 
-      this.mechMinSupportPivots.push(sPivot);
+      this.gearsMinSupportPivots.push(sPivot);
     });
 
     // --- Small Cylindrical Motor on Underside of Inner Hours Ring (+X side, away from red pointer) ---
     // Axis parallel to local Z (perpendicular to minutes ring & tangent to inner hours ring at +X)
     const motorX = this.SEC_MOTOR_X;
     const motorY = this.SEC_MOTOR_Y;
-    this._mechMinPhiBC = Math.atan2(motorY - largeY, motorX - largeX);
+    this._gearsMinPhiBC = Math.atan2(motorY - largeY, motorX - largeX);
 
     const secMotorUnit = new THREE.Group();
     secMotorUnit.position.set(motorX, motorY, 0);
@@ -943,9 +943,9 @@ class GimbalClockRenderer {
     secMotorUnit.add(secShaft);
 
     // 9-tooth steel pinion gear meshing directly with the 21-tooth intermediate gear at z = 0
-    this.mechMinSmallPinionPivot = new THREE.Group();
-    secMotorUnit.add(this.mechMinSmallPinionPivot);
-    this._addMeshingDriveGearWheel(this.mechMinSmallPinionPivot, {
+    this.gearsMinSmallPinionPivot = new THREE.Group();
+    secMotorUnit.add(this.gearsMinSmallPinionPivot);
+    this._addMeshingDriveGearWheel(this.gearsMinSmallPinionPivot, {
       numTeeth: this.N_MIN_PINION_TEETH,
       thickness: 2.8,
       boreRadius: 1.5,
@@ -957,12 +957,12 @@ class GimbalClockRenderer {
 
     // --- PART B: Thinner Grooved Inner Rotating Minutes Ring + Forked Red Pointer (in innerDiskPivot) ---
     const innerGroup = new THREE.Group();
-    this.mechInnerMinuteGroup = innerGroup;
+    this.gearsInnerMinuteGroup = innerGroup;
     this.innerDiskPivot.add(innerGroup);
 
-    const rInnerIn = this.R_MECH_INNER_MIN_IN;   // 122.0
-    const rGroove = this.R_MECH_INNER_GROOVE;    // 132.0
-    const innerT = this.T_MECH_INNER_MIN;        // 10.8 (z in [-5.4, +5.4])
+    const rInnerIn = this.R_GEARS_INNER_MIN_IN;  // 122.0
+    const rGroove = this.R_GEARS_INNER_GROOVE;   // 132.0
+    const innerT = this.T_GEARS_INNER_MIN;       // 10.8 (z in [-5.4, +5.4])
 
     // Core annulus body from R = 122.0 out to smooth open recessed step floor R = 132.0 across [-5.4, +5.4].
     // Passing [faceMat, sideWallMat] colors the recessed step floor a completely uniform medium gray with
@@ -1075,7 +1075,7 @@ class GimbalClockRenderer {
     this.verticalRingGroup = new THREE.Group();
     this.clockRoot.add(this.verticalRingGroup);
 
-    // --- Classic Vertical Minute Ring Body & Faces (hidden when Mech mode is active) ---
+    // --- Classic Vertical Minute Ring Body & Faces (hidden when Gears mode is active) ---
     this.classicMinuteRingGroup = new THREE.Group();
     this.verticalRingGroup.add(this.classicMinuteRingGroup);
 
@@ -1650,7 +1650,7 @@ class GimbalClockRenderer {
     ctx.arc(c, c, (outerR - 1.2) * scale, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Machined rim accent around the circular drive-roller cutout in Mech mode
+    // Machined rim accent around the circular drive-gear cutout in Gears mode
     if (withMotorCutout) {
       const mAlpha = (this.MOTOR_HOUR_POS / 24) * Math.PI * 2;
       const mCx = c + this.R_MOTOR * scale * Math.sin(mAlpha);
@@ -1974,30 +1974,30 @@ class GimbalClockRenderer {
   }
 
   /**
-   * Toggle Mech mode (elaborated carrier ring, bearings, drive motor & roller).
+   * Toggle Gears mode (nested carrier rings, smooth support rollers, drive motors & meshing spur gears).
    */
-  setMechEnabled(enabled) {
+  setGearsEnabled(enabled) {
     const next = Boolean(enabled);
-    if (this.mechEnabled === next) return;
-    this.mechEnabled = next;
-    this._applyMechVisibility();
+    if (this.gearsEnabled === next) return;
+    this.gearsEnabled = next;
+    this._applyGearsVisibility();
   }
 
-  _applyMechVisibility() {
-    const isMech = this.mechEnabled;
-    if (this.classicHourGroup) this.classicHourGroup.visible = !isMech;
-    if (this.classicHourIndicator) this.classicHourIndicator.visible = !isMech;
-    if (this.classicOppositeCoupler) this.classicOppositeCoupler.visible = !isMech;
-    if (this.classicMinuteRingGroup) this.classicMinuteRingGroup.visible = !isMech;
-    if (this.classicMinuteIndicator) this.classicMinuteIndicator.visible = !isMech;
-    if (this.classicDiskPin) this.classicDiskPin.visible = !isMech;
+  _applyGearsVisibility() {
+    const isGears = this.gearsEnabled;
+    if (this.classicHourGroup) this.classicHourGroup.visible = !isGears;
+    if (this.classicHourIndicator) this.classicHourIndicator.visible = !isGears;
+    if (this.classicOppositeCoupler) this.classicOppositeCoupler.visible = !isGears;
+    if (this.classicMinuteRingGroup) this.classicMinuteRingGroup.visible = !isGears;
+    if (this.classicMinuteIndicator) this.classicMinuteIndicator.visible = !isGears;
+    if (this.classicDiskPin) this.classicDiskPin.visible = !isGears;
 
-    if (this.mechStatHourGroup) this.mechStatHourGroup.visible = isMech;
-    if (this.mechCarrierGroup) this.mechCarrierGroup.visible = isMech;
-    if (this.mechOuterMinuteGroup) this.mechOuterMinuteGroup.visible = isMech;
-    if (this.mechInnerMinuteGroup) this.mechInnerMinuteGroup.visible = isMech;
+    if (this.gearsStatHourGroup) this.gearsStatHourGroup.visible = isGears;
+    if (this.gearsCarrierGroup) this.gearsCarrierGroup.visible = isGears;
+    if (this.gearsOuterMinuteGroup) this.gearsOuterMinuteGroup.visible = isGears;
+    if (this.gearsInnerMinuteGroup) this.gearsInnerMinuteGroup.visible = isGears;
 
-    const targetPostX = isMech ? this.POST_X_MECH : this.POST_X;
+    const targetPostX = isGears ? this.POST_X_GEARS : this.POST_X;
     for (let i = 0; i < this.postAssemblies.length; i++) {
       const item = this.postAssemblies[i];
       item.group.position.x = item.side * targetPostX;
@@ -2056,7 +2056,7 @@ class GimbalClockRenderer {
     // 1a. Camera elevation: 27° baseline, rising smoothly to 38.5° across the bottom (:24..:29) and
     //     then adding a targeted lift to 46.0° across :32..:40.5 right after the :27.5 flip so the
     //     lower-left minute numerals (35, 40) clear cleanly above the horizontal hour ring (including
-    //     Mech mode's wider nested horizontal rings).
+    //     Gears mode's wider nested horizontal rings).
     const baseElev = 27.0;
     const bottomElev = 38.5;
     const lowerLeftElev = 46.0;
@@ -2081,7 +2081,7 @@ class GimbalClockRenderer {
 
     // 1b. Relative azimuth psi in vertical ring frame (biased front-left [-46°, +8°] to keep the
     //     -90° red hour indicator near the front, easing to -16° across :35..:40 so the 46° lift
-    //     clears the lower-left numerals cleanly in both Classic and Mech modes).
+    //     clears the lower-left numerals cleanly in both Classic and Gears modes).
     let psiDeg;
     if (min60 >= 27.5 && min60 < 57.5) {
       if (min60 < 37.0) {
@@ -2219,48 +2219,48 @@ class GimbalClockRenderer {
     const ringYaw = -hourAlpha - Math.PI / 2;
     this.verticalRingGroup.rotation.y = ringYaw;
 
-    // 1b. In Mech mode, drive the 12-tooth horizontal motor gear in exact tooth-meshing phase with the
+    // 1b. In Gears mode, drive the 12-tooth horizontal motor gear in exact tooth-meshing phase with the
     //     223-tooth inner hours ring gear, and spin the 5 smooth underside support wheels without slip!
-    if (this.mechEnabled) {
-      if (this.mechDriveRollerPivot) {
+    if (this.gearsEnabled) {
+      if (this.gearsDriveGearPivot) {
         const ratioH = this.N_HOUR_RING_TEETH / this.N_HOUR_DRIVE_TEETH;
-        this.mechDriveRollerPivot.rotation.y =
-          Math.PI + (this._mechHourMotorPhi12 - ringYaw) * ratioH - Math.PI / this.N_HOUR_DRIVE_TEETH;
+        this.gearsDriveGearPivot.rotation.y =
+          Math.PI + (this._gearsHourMotorPhi12 - ringYaw) * ratioH - Math.PI / this.N_HOUR_DRIVE_TEETH;
       }
       const contactR = this.R_CARRIER_RECESS - 2.1;
       const wheelRatio = -(contactR / this.R_HOUR_SUPPORT_BARREL);
-      for (let i = 0; i < this.mechBearingRollerPivots.length; i++) {
-        this.mechBearingRollerPivots[i].rotation.x = wheelRatio * ringYaw;
+      for (let i = 0; i < this.gearsBearingRollerPivots.length; i++) {
+        this.gearsBearingRollerPivots[i].rotation.x = wheelRatio * ringYaw;
       }
     }
 
-    // 2. Inner disk (+ Mech inner grooved minutes ring) rotates around vertical ring's local Z normal once per hour
+    // 2. Inner disk (+ Gears inner grooved minutes ring) rotates around vertical ring's local Z normal once per hour
     //    Red minute indicator sits at local +Y; rotation.z = -beta aligns it with
     //    (sin(beta), cos(beta), 0) matching 0 at top and 5..55 clockwise on the front face.
     const minuteBeta = (continuousMin / 60) * Math.PI * 2;
     const innerMinAngle = -minuteBeta;
     this.innerDiskPivot.rotation.z = innerMinAngle;
 
-    // 2b. In Mech mode, mesh the 3-gear minutes train (160-tooth brass inner ring gear -> 21-tooth thin
+    // 2b. In Gears mode, mesh the 3-gear minutes train (160-tooth brass inner ring gear -> 21-tooth thin
     //     intermediate gear -> 9-tooth motor pinion gear) with exact tooth-to-valley phase alignment,
     //     and roll the 3 smooth support double-rollers without slip!
-    if (this.mechEnabled) {
-      if (this.mechMinLargeDrivePivot) {
-        const phiAB = this._mechMinPhiAB;
+    if (this.gearsEnabled) {
+      if (this.gearsMinLargeDrivePivot) {
+        const phiAB = this._gearsMinPhiAB;
         const ratioAB = this.N_MIN_RING_TEETH / this.N_MIN_MID_TEETH;
         const rotB = (phiAB + Math.PI) + (phiAB - innerMinAngle) * ratioAB - Math.PI / this.N_MIN_MID_TEETH;
-        this.mechMinLargeDrivePivot.rotation.z = rotB;
+        this.gearsMinLargeDrivePivot.rotation.z = rotB;
 
-        if (this.mechMinSmallPinionPivot) {
-          const phiBC = this._mechMinPhiBC;
+        if (this.gearsMinSmallPinionPivot) {
+          const phiBC = this._gearsMinPhiBC;
           const ratioBC = this.N_MIN_MID_TEETH / this.N_MIN_PINION_TEETH;
           const rotC = (phiBC + Math.PI) + (phiBC - rotB) * ratioBC - Math.PI / this.N_MIN_PINION_TEETH;
-          this.mechMinSmallPinionPivot.rotation.z = rotC;
+          this.gearsMinSmallPinionPivot.rotation.z = rotC;
         }
       }
-      const supportRatio = -(this.R_MECH_INNER_GROOVE / this.R_MIN_SUPPORT_ROLLER);
-      for (let i = 0; i < this.mechMinSupportPivots.length; i++) {
-        this.mechMinSupportPivots[i].rotation.z = supportRatio * innerMinAngle;
+      const supportRatio = -(this.R_GEARS_INNER_GROOVE / this.R_MIN_SUPPORT_ROLLER);
+      for (let i = 0; i < this.gearsMinSupportPivots.length; i++) {
+        this.gearsMinSupportPivots[i].rotation.z = supportRatio * innerMinAngle;
       }
     }
 
