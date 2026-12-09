@@ -8,10 +8,10 @@
   --text-color: #fff;
   --text-muted: #aaa;
   --text-dim: #888;
-  --btn-bg: rgba(50, 50, 50, 0.85);
-  --btn-bg-hover: rgba(80, 80, 80, 0.95);
+  --btn-bg: #323232;
+  --btn-bg-hover: #505050;
   --btn-border: #666;
-  --btn-secondary-bg: rgba(30, 30, 30, 0.7);
+  --btn-secondary-bg: #1e1e1e;
   --btn-secondary-border: #444;
   --input-bg: #222;
   --input-border: #444;
@@ -165,8 +165,8 @@ body {
   flex-direction: column;
   gap: 4px;
   margin-bottom: 2px;
-  background: rgba(0, 0, 0, 0.6);
-  /* Darker background for contrast */
+  background: #161616;
+  /* Opaque dark background so active labels remain legible over light 3D models */
   border: 1px solid rgba(255, 255, 255, 0.2);
   /* Slightly clearer border */
   border-radius: 6px;
@@ -609,11 +609,15 @@ body {
 }
 
 .ui-btn.toggled-on {
-  background: var(--warning-color) !important;
+  background: #222222 !important;
   color: #fff !important;
   border-color: #aa8800 !important;
   font-weight: 600;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.2);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.ui-btn.toggled-on:hover {
+  background: #383838 !important;
 }
 
 .view-buttons-row {
