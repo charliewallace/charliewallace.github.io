@@ -460,6 +460,13 @@ body {
   display: none !important;
 }
 
+#btn-gimbal-steampunk {
+  min-width: 108px;
+  padding-left: 14px;
+  padding-right: 14px;
+  text-align: center;
+}
+
 .gear-btn {
   font-size: 1.2rem !important;
 }

@@ -833,7 +833,7 @@ function oneTimeInit() {
     }
   });
 
-  // Gimbal mode buttons (Follow ON by default; Demo & Gears OFF by default)
+  // Gimbal mode buttons (Follow ON by default; Demo & Steampunk OFF by default)
   var btnGimbalFollow = select('#btn-gimbal-follow');
   if (btnGimbalFollow) btnGimbalFollow.mousePressed(() => {
     if (gimbalRenderer && gimbalRenderer.active) {
@@ -850,10 +850,10 @@ function oneTimeInit() {
     }
   });
 
-  var btnGimbalGears = select('#btn-gimbal-gears');
-  if (btnGimbalGears) btnGimbalGears.mousePressed(() => {
+  var btnGimbalSteampunk = select('#btn-gimbal-steampunk');
+  if (btnGimbalSteampunk) btnGimbalSteampunk.mousePressed(() => {
     if (gimbalRenderer && gimbalRenderer.active) {
-      gimbalRenderer.setGearsEnabled(!gimbalRenderer.gearsEnabled);
+      gimbalRenderer.setSteampunkEnabled(!gimbalRenderer.steampunkEnabled);
       syncGimbalControlsUI();
       updateUrlHash();
     }
@@ -1223,11 +1223,11 @@ function parseUrlHash() {
   }
 
   // Gimbal state - store for later application
-  if (params.has('gimbalFollow') || params.has('gimbalDemo') || params.has('gimbalGears')) {
+  if (params.has('gimbalFollow') || params.has('gimbalDemo') || params.has('gimbalSteampunk') || params.has('gimbalGears')) {
     window._initialGimbalState = {
       follow: params.get('gimbalFollow') !== '0', // Default true
       demo: params.get('gimbalDemo') === '1',     // Default false
-      gears: params.get('gimbalGears') === '1'    // Default false
+      steampunk: params.get('gimbalSteampunk') === '1' || params.get('gimbalGears') === '1' // Default false
     };
   }
 
@@ -1574,8 +1574,8 @@ function applyInitialState() {
     if (gState.demo === true) {
       gimbalRenderer.setDemoEnabled(true);
     }
-    if (gState.gears === true) {
-      gimbalRenderer.setGearsEnabled(true);
+    if (gState.steampunk === true) {
+      gimbalRenderer.setSteampunkEnabled(true);
     }
     syncGimbalControlsUI();
     delete window._initialGimbalState;
@@ -1632,7 +1632,7 @@ function updateUrlHash() {
     'tickScheme', 'rotation', 'demo', 'showHours', 'dali', 'dayNight',
     'otherLat', 'otherLon', 'otherTz', 'otherCity',
     'steampunkStyle', 'pov', 'stmpnkNumRadial', 'stmpnkTextures', 'stmpnkUseGears',
-    'gimbalFollow', 'gimbalDemo', 'gimbalGears'
+    'gimbalFollow', 'gimbalDemo', 'gimbalSteampunk', 'gimbalGears'
   ];
   managedKeys.forEach(key => params.delete(key));
 
@@ -1840,8 +1840,8 @@ function updateUrlHash() {
     if (gimbalRenderer.demoEnabled) {
       params.set('gimbalDemo', '1');
     }
-    if (gimbalRenderer.gearsEnabled) {
-      params.set('gimbalGears', '1');
+    if (gimbalRenderer.steampunkEnabled) {
+      params.set('gimbalSteampunk', '1');
     }
   }
 
@@ -4460,14 +4460,14 @@ function draw() {
 }
 
 /**
- * Syncs the toggled-on highlight of the Gimbal Clock buttons (Follow, Demo, Gears) with renderer state.
+ * Syncs the toggled-on highlight of the Gimbal Clock buttons (Follow, Demo, Steampunk) with renderer state.
  */
 function syncGimbalControlsUI() {
   if (typeof gimbalRenderer === 'undefined' || !gimbalRenderer) return;
   const pairs = [
     ['#btn-gimbal-follow', gimbalRenderer.followEnabled],
     ['#btn-gimbal-demo', gimbalRenderer.demoEnabled],
-    ['#btn-gimbal-gears', gimbalRenderer.gearsEnabled]
+    ['#btn-gimbal-steampunk', gimbalRenderer.steampunkEnabled]
   ];
   for (let i = 0; i < pairs.length; i++) {
     const btn = select(pairs[i][0]);
@@ -4687,7 +4687,7 @@ function updateAboutModalContent() {
       "The vertical inner ring rotates around its vertical axis once per day, with a red indicator pointing to the current hour. " +
       "The inner disk stays perpendicular to the vertical ring and rotates once per hour to point its red marker to the minutes, " +
       "while displaying ticking seconds clockwise on both faces. " +
-      "Enable <strong>Gears</strong> to reveal nested carrier rings, support rollers, motors, and meshing drive gears, or <strong>Demo</strong> to speed up motion.<br><br>";
+      "Enable <strong>Steampunk</strong> to reveal a fine Victorian chronometer design with burnished copper, steel, and brass rings, proud 3D inlaid numerals, aged drive gears, support rollers, and motors, or <strong>Demo</strong> to speed up motion.<br><br>";
 
     descText += "<strong>Controls:</strong> ";
     if (IsDesktop) {
